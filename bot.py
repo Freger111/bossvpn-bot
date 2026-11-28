@@ -579,7 +579,7 @@ class VpnBot:
 
     # ---------- обработка ----------
     def sync_keys(self, chat_id: int) -> None:
-        """Тянет все ссылки с панели и раскладывает по тарифам (m1 → m3 → y1)."""
+        """Полная пересинхронизация: чистит старые ключи и заливает свежие с панели."""
         if not self.panel:
             self.say(chat_id, "Панель не подключена — добавьте PANEL_URL в .env.")
             return
@@ -588,27 +588,25 @@ class VpnBot:
         except Exception as exc:
             self.say(chat_id, f"Не удалось получить ключи с сервера: {exc}")
             return
-        existing = {k["payload"] for k in self.db.pool()}
-        fresh = [l for l in links if l.startswith("vless://") and l not in existing]
-        if not fresh:
-            left = {p["code"]: self.db.keys_left(p["code"]) for p in config.PLANS}
-            self.say(chat_id,
-                     "🔄 Всё синхронизировано.\n\n" +
-                     "\n".join(f"· {config.PLANS[i]['title']}: {left[p['code']]} шт."
-                               for i, p in enumerate(config.PLANS)),
-                     kb.back("adm", "← Админ"))
-            return
-        # все новые ссылки раскладываем по тарифам по кругу
+        # берём только REALITY-ссылки (порт 443) — по одной на клиента
+        all_vless = [l for l in links if l.startswith("vless://")]
+        trial = [l for l in all_vless if "trial" in l and ":443" in l]
+        regular = [l for l in all_vless if "trial" not in l and ":443" in l]
+        cleared = self.db.clear_unused_keys()
         pools: dict[str, list[str]] = {p["code"]: [] for p in config.PLANS}
         codes = list(pools)
-        for i, link in enumerate(fresh):
+        for i, link in enumerate(regular):
             pools[codes[i % len(codes)]].append(link)
+        total = 0
         for code in pools:
             if pools[code]:
-                self.db.add_keys(code, pools[code])
+                total += self.db.add_keys(code, pools[code])
+        if trial:
+            total += self.db.add_keys("trial", trial)
         left = {p["code"]: self.db.keys_left(p["code"]) for p in config.PLANS}
         self.say(chat_id,
-                 f"✅ Добавлено ключей с сервера: <b>{len(fresh)}</b>\n\n" +
+                 f"✅ Ключи обновлены: очищено {cleared}, добавлено <b>{total}</b> "
+                 f"(пробников {len(trial)}).\n\n" +
                  "\n".join(f"· {config.PLANS[i]['title']}: {left[p['code']]} шт."
                            for i, p in enumerate(config.PLANS)),
                  kb.back("adm", "← Админ"))
