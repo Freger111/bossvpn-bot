@@ -11,6 +11,7 @@ def money(value: int) -> str:
 def main_menu(admin: bool = False) -> dict:
     rows = [
         [{"text": "🛡 Купить VPN", "callback_data": "plans"}],
+        [{"text": "🎁 Пробный день бесплатно", "callback_data": "trial"}],
         [
             {"text": "🔑 Моя подписка", "callback_data": "my"},
             {"text": "📱 Инструкции", "callback_data": "help"},
