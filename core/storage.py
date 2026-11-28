@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     ref_id     INTEGER,
     balance    INTEGER NOT NULL DEFAULT 0,
     source     TEXT NOT NULL DEFAULT '',
+    trial_used INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS keys_pool (
@@ -72,6 +73,9 @@ class Storage:
             if "source" not in cols:
                 self.db.execute(
                     "ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+            if "trial_used" not in cols:
+                self.db.execute(
+                    "ALTER TABLE users ADD COLUMN trial_used INTEGER NOT NULL DEFAULT 0")
             cols = {r["name"] for r in self.db.execute("PRAGMA table_info(keys_pool)")}
             if "comment" not in cols:
                 self.db.execute(
@@ -123,6 +127,11 @@ class Storage:
         with self.lock:
             self.db.execute("UPDATE users SET balance = balance + ? WHERE id = ?",
                             (amount, user_id))
+            self.db.commit()
+
+    def mark_trial_used(self, user_id: int) -> None:
+        with self.lock:
+            self.db.execute("UPDATE users SET trial_used = 1 WHERE id = ?", (user_id,))
             self.db.commit()
 
     # ---------- ключи ----------
