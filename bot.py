@@ -414,6 +414,40 @@ class VpnBot:
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(order["user_id"], "\n".join(lines), kb.back("help", "📱 Инструкции"))
 
+    # ---------- пробный день ----------
+    def cmd_trial(self, chat_id: int, user_id: int) -> None:
+        user = self.db.ensure_user(user_id)
+        if user.get("trial_used"):
+            self.say(chat_id, "Пробный день уже использован. Оформите тариф 👇",
+                     kb.back("plans", "🛡 Выбрать тариф"))
+            return
+        sub = self.db.sub(user_id)
+        if sub and sub["expires_at"] > int(time.time()):
+            self.say(chat_id, "У вас уже есть активная подписка.")
+            return
+        if config.TRIAL_DAYS <= 0:
+            self.say(chat_id, "Пробный период отключён.")
+            return
+        key = self.db.take_key("trial", 0)
+        if key is None:
+            self.say(chat_id, "Пробники закончились. Загляните позже.")
+            return
+        expires = self.db.grant(user_id, config.TRIAL_DAYS, key)
+        self.db.mark_trial_used(user_id)
+        username = user.get("username") or f"client{user_id}"
+        happ, _ = self.sync_server_sub(key, expires,
+                                       rename_to=username,
+                                       comment=f"Пробный день · user {user_id}",
+                                       total_gb=config.TRIAL_GB, limit_ip=1)
+        lines = [f"🎁 <b>Пробный день активирован!</b>\n\n"
+                 f"Действует до: <b>{time.strftime('%d.%m.%Y', time.localtime(expires))}</b>\n"
+                 f"Трафик: <b>{config.TRIAL_GB} ГБ</b>\n\n"
+                 f"Ваш ключ:\n<code>{key}</code>"]
+        if happ:
+            lines.append(f"\n📲 Happ (одним нажатием):\n<code>{happ}</code>")
+        lines.append("\nКак подключить — в разделе «📱 Инструкции».")
+        self.say(chat_id, "\n".join(lines), kb.back("help", "📱 Инструкции"))
+
     # ---------- подписка ----------
     def show_sub(self, chat_id: int, user_id: int) -> None:
         sub = self.db.sub(user_id)
@@ -663,8 +697,10 @@ class VpnBot:
             self.say(chat_id,
                      f"🎁 <b>Пригласи друга</b>\n\n"
                      f"Пусть подключится по твоей ссылке — друг получает работающий VPN, "
-                     f"а ты помогаешь проекту.\n\nТвоя ссылка:\n<code>{link}</code>",
+                     f"а ты получишь 10% от его покупки бонусом.\n\nТвоя ссылка:\n<code>{link}</code>",
                      kb.back("menu", "← Меню"))
+        elif data == "trial":
+            self.cmd_trial(chat_id, user_id)
         elif data.startswith("card:"):
             self.cmd_card_payment(chat_id, user_id, int(data[5:]))
         elif data.startswith("lava:"):
