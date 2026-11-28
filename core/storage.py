@@ -162,6 +162,12 @@ class Storage:
             rows = self.db.execute(sql, args).fetchall()
         return [dict(r) for r in rows]
 
+    def clear_unused_keys(self) -> int:
+        with self.lock:
+            cur = self.db.execute("DELETE FROM keys_pool WHERE used = 0")
+            self.db.commit()
+            return cur.rowcount
+
     def set_comment(self, uuid: str, comment: str) -> None:
         with self.lock:
             self.db.execute(
