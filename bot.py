@@ -1,6 +1,7 @@
 """VPN-бот: покупка тарифа, оплата, выдача ключа, подписка, админка."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import ssl
@@ -223,6 +224,29 @@ class VpnBot:
         self.say(chat_id, "🛡 <b>Тарифы</b>\n\nВыберите тариф — откроется фото и описание 👇",
                  kb.plans())
 
+    def say_card(self, chat_id: int, plan: dict, caption: str, markup: dict) -> None:
+        """Рисует карточку тарифа на лету встроенными шрифтами (корректная кириллица)."""
+        try:
+            import brand
+            acc = {"m1": (58, 215, 255), "m3": (124, 92, 255), "m6": (255, 178, 60),
+                   "y1": (46, 214, 118), "p1": (255, 92, 60)}.get(
+                       plan["code"], (58, 215, 255))
+            img = brand.plan_card(plan["title"], f"{plan['days']} дней",
+                                  f"{plan.get('gb', 0)} ГБ", kb.money(plan["price"]),
+                                  accent=acc)
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            result = self.tg.call(
+                "sendPhoto",
+                files={"photo": (f"{plan['code']}.png", buf.getvalue(), "image/png")},
+                chat_id=chat_id, caption=caption[:1000], parse_mode="HTML",
+                reply_markup=markup)
+            if result.get("ok"):
+                return
+        except Exception as exc:
+            print("say_card:", exc)
+        self.say_photo(chat_id, config.plan_image(plan["code"]), caption, markup)
+
     def show_plan(self, chat_id: int, plan_code: str) -> None:
         plan = next((p for p in config.PLANS if p["code"] == plan_code), None)
         if plan is None:
@@ -235,8 +259,7 @@ class VpnBot:
                 f"📱 {plan['note']}\n"
                 f"💰 цена: <b>{kb.money(plan['price'])}</b>\n\n"
                 f"🔑 Ключей в наличии: {left}")
-        self.say_photo(chat_id, config.plan_image(plan_code), text,
-                       kb.plan_card(plan_code))
+        self.say_card(chat_id, plan, text, kb.plan_card(plan_code))
 
     # ---------- покупка ----------
     def start_purchase(self, chat_id: int, user_id: int, plan_code: str) -> None:
