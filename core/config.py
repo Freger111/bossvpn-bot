@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "2.1"
+VERSION = "2.2"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
