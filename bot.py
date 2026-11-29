@@ -518,26 +518,31 @@ class VpnBot:
         if not sub:
             self.show_sub(chat_id, user_id)
             return
-        happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
-        # прямая ссылка подписки (в ней сразу 3 сервера)
-        raw_sub = ""
         panel = self._ensure_panel()
-        if panel:
-            uuid = server_mod.uuid_from_payload(sub["payload"])
-            client = panel.find_by_uuid(uuid) if uuid else None
-            if client and client.get("subId"):
-                raw_sub = f"{config.SUB_UPSTREAM.rstrip('/')}/{client['subId']}"
-        if not happ:
-            self.say(chat_id, "Панель сервера недоступна — не удалось обновить.",
+        if not panel:
+            self.say(chat_id, "❌ Панель недоступна (нет подключения).", kb.back("menu", "← Меню"))
+            return
+        uuid = server_mod.uuid_from_payload(sub["payload"])
+        if not uuid:
+            self.say(chat_id, f"❌ Ключ не распознан (uuid не найден в строке).\n"
+                              f"Ключ: <code>{sub['payload'][:60]}…</code>",
                      kb.back("menu", "← Меню"))
             return
+        client = panel.find_by_uuid(uuid)
+        if not client:
+            self.say(chat_id, f"❌ Клиент {uuid[:8]}… не найден на сервере.",
+                     kb.back("menu", "← Меню"))
+            return
+        # пересинхронизация (срок/трафик/имя) + happ-ссылка
+        happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
+        raw_sub = f"{config.SUB_UPSTREAM.rstrip('/')}/{client.get('subId')}" \
+            if client.get("subId") else ""
         lines = [f"🔄 <b>Подписка обновлена</b>\n\n",
-                 f"В Happ зайди в подписку → удали старую → добавь заново.\n"
+                 f"В Happ: удали старую подписку → добавь заново.\n"
                  f"После этого будет <b>3 сервера</b>: REALITY · WS · TLS.\n\n"
                  f"Happ-ссылка:\n<code>{happ}</code>"]
         if raw_sub:
-            lines.append(f"\nПрямая ссылка подписки (вставить как обычную подписку):\n"
-                         f"<code>{raw_sub}</code>")
+            lines.append(f"\nПрямая ссылка подписки:\n<code>{raw_sub}</code>")
         self.say(chat_id, "\n".join(lines), kb.back("my", "← Назад"))
 
     # ---------- админ ----------
