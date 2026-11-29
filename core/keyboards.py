@@ -10,7 +10,6 @@ def money(value: int) -> str:
 
 def main_menu(admin: bool = False) -> dict:
     rows = [
-        [{"text": "🛍 Открыть магазин (меню)", "web_app": {"url": config.MINI_APP_URL}}],
         [{"text": "🛡 Купить VPN", "callback_data": "plans"}],
         [{"text": "⚙ Мои подписки", "callback_data": "my"}],
         [{"text": "🎬 Активировать промокод", "callback_data": "promo"}],
