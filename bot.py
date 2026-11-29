@@ -237,6 +237,40 @@ class VpnBot:
         self.say(chat_id, "🛡 <b>Тарифы</b>\n\nВыберите тариф — откроется фото и описание 👇",
                  kb.plans())
 
+    def say_qr(self, chat_id: int, data: str, caption: str, markup: dict) -> None:
+        """Присылает QR-код для быстрого импорта подписки."""
+        try:
+            import qrcode
+            img = qrcode.make(data)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            result = self.tg.call(
+                "sendPhoto",
+                files={"photo": ("qr.png", buf.getvalue(), "image/png")},
+                chat_id=chat_id, caption=caption[:1000], parse_mode="HTML",
+                reply_markup=markup)
+            if result.get("ok"):
+                return
+        except Exception as exc:
+            print("say_qr:", exc)
+        self.say(chat_id, caption + f"\n\n<code>{data}</code>", markup)
+
+    def cmd_qr(self, chat_id: int, user_id: int) -> None:
+        sub = self.db.sub(user_id)
+        if not sub:
+            self.show_sub(chat_id, user_id)
+            return
+        url = self.sub_url_for(sub["payload"])
+        if not url:
+            self.say(chat_id, "Не удалось получить ссылку подписки.",
+                     kb.back("my", "← Назад"))
+            return
+        self.say_qr(chat_id, url,
+                    "📷 <b>QR-код подписки</b>\n\n"
+                    "Отсканируйте в Happ / Sing-box / любом клиенте — "
+                    "подписка добавится сама.",
+                    kb.back("my", "← Назад"))
+
     def say_card(self, chat_id: int, plan: dict, caption: str, markup: dict) -> None:
         """Рисует карточку тарифа на лету встроенными шрифтами (корректная кириллица)."""
         try:
@@ -717,7 +751,8 @@ class VpnBot:
             lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
         markup = {"inline_keyboard": [
-            [{"text": "🔄 Обновить подписку в Happ", "callback_data": "refresh_sub"}],
+            [{"text": "🔄 Обновить подписку", "callback_data": "refresh_sub"}],
+            [{"text": "📷 QR-код подписки", "callback_data": "qr_sub"}],
             [{"text": "← Меню", "callback_data": "menu"}],
         ]}
         self.say(chat_id, "\n".join(lines), markup)
@@ -1141,6 +1176,8 @@ class VpnBot:
             self.topup_create(chat_id, user_id, int(data[6:]))
         elif data == "refresh_sub":
             self.refresh_sub(chat_id, user_id)
+        elif data == "qr_sub":
+            self.cmd_qr(chat_id, user_id)
         elif data.startswith("card:"):
             self.cmd_card_payment(chat_id, user_id, int(data[5:]))
         elif data.startswith("lava:"):
