@@ -21,10 +21,20 @@ def main_menu(admin: bool = False) -> dict:
             {"text": "💬 Поддержка", "callback_data": "support"},
             {"text": "🎁 Пригласить друга", "callback_data": "invite"},
         ],
+        [{"text": "ℹ️ О сервисе", "callback_data": "about"}],
     ]
     if admin:
         rows.append([{"text": "⚙️ Админ-панель", "callback_data": "adm"}])
     return {"inline_keyboard": rows}
+
+
+def about_menu() -> dict:
+    return {"inline_keyboard": [
+        [{"text": "📄 Политика конфиденциальности", "callback_data": "about:policy"}],
+        [{"text": "📄 Пользовательское соглашение", "callback_data": "about:terms"}],
+        [{"text": "💬 Контакты поддержки", "callback_data": "about:support"}],
+        [{"text": "← Меню", "callback_data": "menu"}],
+    ]}
 
 
 def plans() -> dict:
