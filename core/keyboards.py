@@ -29,7 +29,7 @@ def main_menu(admin: bool = False) -> dict:
         ],
         [
             {"text": "💬 Поддержка", "callback_data": "support"},
-            {"text": "☆ Отзыв", "callback_data": "review"},
+            {"text": "⭐ Отзывы", "callback_data": "review"},
         ],
     ]
     if admin:
@@ -116,6 +116,7 @@ def admin_panel() -> dict:
         [{"text": "🔄 Синхронизировать ключи с сервера", "callback_data": "adm:keysync"}],
         [{"text": "📣 Рассылка", "callback_data": "adm:broadcast"}],
         [{"text": "🎫 Промокоды", "callback_data": "adm:promos"}],
+        [{"text": "⭐ Отзывы", "callback_data": "adm:reviews"}],
         [{"text": "🔒 Анти-шаринг (клиенты)", "callback_data": "adm:sharing"}],
         [{"text": "← Меню", "callback_data": "menu"}],
     ]}
