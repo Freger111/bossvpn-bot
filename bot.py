@@ -1186,14 +1186,11 @@ class VpnBot:
                 print("reminder:", exc)
 
     def poll(self) -> None:
-        # кнопка «Меню» в чате открывает Mini App
-        if config.MINI_APP_URL:
-            try:
-                self.tg.call("setChatMenuButton", menu_button={
-                    "type": "web_app", "text": "Меню",
-                    "web_app": {"url": config.MINI_APP_URL}})
-            except Exception as exc:
-                print("menu button:", exc)
+        # вернуть кнопку «Меню» к стандартному виду (Mini App отключён)
+        try:
+            self.tg.call("setChatMenuButton", menu_button={"type": "default"})
+        except Exception as exc:
+            print("menu button:", exc)
         while True:
             try:
                 result = self.tg.call("getUpdates", offset=self.offset, timeout=25,
