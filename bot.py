@@ -139,6 +139,7 @@ class VpnBot:
         self.awaiting_key: dict[int, dict] = {}
         self.awaiting_broadcast: set[int] = set()
         self.awaiting_promo: set[int] = set()
+        self.awaiting_review: set[int] = set()
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
@@ -846,6 +847,27 @@ class VpnBot:
             lines.append("\n<b>Создать:</b> <code>/newpromo КОД СУММА</code>\n"
                          "Например: <code>/newpromo BOSS100 100</code>")
             self.say(chat_id, "\n".join(lines), kb.back("adm", "← Админ"))
+        elif action == "reviews":
+            pend = self.db.reviews(10, "pending")
+            if not pend:
+                self.say(chat_id, "⭐ Новых отзывов на проверку нет.",
+                         kb.back("adm", "← Админ"))
+                return
+            self.say(chat_id, f"⭐ <b>Отзывы на проверку</b> ({len(pend)})")
+            for r in pend:
+                cap = f"<b>{r['name'] or 'Клиент'}</b>\n\n{r['text']}"
+                markup = {"inline_keyboard": [[
+                    {"text": "✅ Опубликовать", "callback_data": f"revok:{r['id']}"},
+                    {"text": "❌ Отклонить", "callback_data": f"revno:{r['id']}"}]]}
+                if r["photo"]:
+                    try:
+                        self.tg.call("sendPhoto", photo=r["photo"], chat_id=chat_id,
+                                     caption=cap[:1000], parse_mode="HTML",
+                                     reply_markup=markup)
+                        continue
+                    except Exception:
+                        pass
+                self.say(chat_id, cap, markup)
         elif action == "sources":
             rows = self.db.stats_by_source()
             lines = ["📈 <b>Источники трафика</b>\n"]
@@ -1020,6 +1042,33 @@ class VpnBot:
         elif act == "topup":
             self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\nВыберите сумму:", kb.topup_menu())
 
+    def show_reviews(self, chat_id: int, limit: int = 5) -> None:
+        rows = self.db.reviews(limit)
+        markup = {"inline_keyboard": [
+            [{"text": "✍️ Оставить отзыв", "callback_data": "review_write"}],
+            [{"text": "← Меню", "callback_data": "menu"}],
+        ]}
+        if not rows:
+            self.say(chat_id, "⭐ <b>Отзывы</b>\n\nПока отзывов нет — стань первым!",
+                     markup)
+            return
+        self.say(chat_id, "⭐ <b>Отзывы наших клиентов</b>\n\n"
+                          "Реальные люди, реальные скорости 👇", markup)
+        for r in rows:
+            name = r["name"] or "Клиент"
+            caption = f"⭐ <b>{name}</b>\n\n{r['text']}"
+            sent = False
+            if r["photo"]:
+                try:
+                    result = self.tg.call("sendPhoto", photo=r["photo"],
+                                          chat_id=chat_id, caption=caption[:1000],
+                                          parse_mode="HTML")
+                    sent = bool(result.get("ok"))
+                except Exception:
+                    sent = False
+            if not sent:
+                self.say(chat_id, caption)
+
     def on_message(self, msg: dict) -> None:
         chat_id = msg["chat"]["id"]
         frm = msg.get("from") or {}
@@ -1047,6 +1096,35 @@ class VpnBot:
                 return
             if text:
                 self.activate_promo(chat_id, user_id, text)
+            return
+
+        if user_id in self.awaiting_review:
+            self.awaiting_review.discard(user_id)
+            if text == "/cancel":
+                self.say(chat_id, "Отменено.", kb.back("menu", "← Меню"))
+                return
+            photo = msg["photo"][-1]["file_id"] if msg.get("photo") else ""
+            if not text and not photo:
+                self.say(chat_id, "Пришлите текст отзыва или фото с подписью.")
+                return
+            name = frm.get("username") or frm.get("first_name") or "Клиент"
+            rid = self.db.add_review(user_id, name, text or "Отзыв с фото", photo, "pending")
+            self.say(chat_id, "🙏 <b>Спасибо!</b> Отзыв появится после проверки.",
+                     kb.back("menu", "← Меню"))
+            approve_kb = {"inline_keyboard": [[
+                {"text": "✅ Опубликовать", "callback_data": f"revok:{rid}"},
+                {"text": "❌ Отклонить", "callback_data": f"revno:{rid}"}]]}
+            for admin in self.admins:
+                try:
+                    cap = f"⭐ <b>Новый отзыв</b> от {name}\n\n{text}"
+                    if photo:
+                        self.tg.call("sendPhoto", photo=photo, chat_id=admin,
+                                     caption=cap[:1000], parse_mode="HTML",
+                                     reply_markup=approve_kb)
+                    else:
+                        self.say(admin, cap, approve_kb)
+                except Exception:
+                    pass
             return
 
         if user_id in self.awaiting_broadcast:
@@ -1167,9 +1245,22 @@ class VpnBot:
         elif data.startswith("gift:"):
             self.gift_create(chat_id, user_id, data[5:])
         elif data == "review":
-            self.say(chat_id, "⭐ <b>Спасибо, что вы с нами!</b>\n\n"
-                              "Оставьте отзыв в поддержке — им мы поделимся с новыми клиентами.",
-                     kb.back("support", "💬 Написать отзыв"))
+            self.show_reviews(chat_id)
+        elif data == "review_write":
+            self.awaiting_review.add(user_id)
+            self.say(chat_id, "✍️ <b>Оставить отзыв</b>\n\n"
+                              "Пришлите текст отзыва одним сообщением. Можно с фото "
+                              "(скрин скорости) — прикрепите фото с подписью.")
+        elif data.startswith("revok:"):
+            if self.is_admin(user_id):
+                rid = int(data[6:])
+                self.db.set_review_status(rid, "approved")
+                self.say(chat_id, "✅ Отзыв опубликован.", kb.back("adm", "← Админ"))
+        elif data.startswith("revno:"):
+            if self.is_admin(user_id):
+                rid = int(data[6:])
+                self.db.set_review_status(rid, "rejected")
+                self.say(chat_id, "❌ Отзыв отклонён.", kb.back("adm", "← Админ"))
         elif data == "topup":
             self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\n"
                               "Выберите сумму:", kb.topup_menu())
