@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS promo (
+    code       TEXT PRIMARY KEY,
+    kind       TEXT NOT NULL DEFAULT 'balance',
+    value      TEXT NOT NULL DEFAULT '',
+    uses_left  INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+);
 """
 
 
@@ -306,3 +313,36 @@ class Storage:
                             " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                             (key, value))
             self.db.commit()
+
+    # ---------- промокоды / подарки ----------
+    def create_promo(self, code: str, kind: str, value: str, uses: int = 1) -> bool:
+        with self.lock:
+            try:
+                self.db.execute(
+                    "INSERT INTO promo(code, kind, value, uses_left, created_at)"
+                    " VALUES(?,?,?,?,?)",
+                    (code.upper(), kind, value, uses, int(time.time())))
+                self.db.commit()
+                return True
+            except sqlite3.IntegrityError:
+                return False
+
+    def get_promo(self, code: str) -> dict:
+        with self.lock:
+            row = self.db.execute("SELECT * FROM promo WHERE code = ?",
+                                  (code.upper(),)).fetchone()
+        return dict(row) if row else {}
+
+    def use_promo(self, code: str) -> None:
+        with self.lock:
+            self.db.execute("UPDATE promo SET uses_left = uses_left - 1 WHERE code = ?",
+                            (code.upper(),))
+            self.db.execute("DELETE FROM promo WHERE code = ? AND uses_left <= 0",
+                            (code.upper(),))
+            self.db.commit()
+
+    def promo_list(self, limit: int = 20) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT * FROM promo ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
