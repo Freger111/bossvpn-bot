@@ -87,7 +87,7 @@ class VpnBot:
                 self.panel = server_mod.Panel(config.PANEL_URL, config.PANEL_USER,
                                               config.PANEL_PASS)
             except Exception as exc:
-                print("панель недоступна:", exc)
+                print("панель недоступна:", exc, "| URL:", config.PANEL_URL)
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admins
@@ -684,6 +684,20 @@ class VpnBot:
             self.say(chat_id, f"Ваш Telegram ID: <code>{user_id}</code>")
         elif text.startswith("/version"):
             self.say(chat_id, f"⚙️ Версия бота: <b>{config.VERSION}</b>")
+        elif text.startswith("/panel"):
+            if not self.is_admin(user_id):
+                return
+            if not config.PANEL_URL:
+                self.say(chat_id, "⚠️ PANEL_URL не задан в переменных бота.")
+            else:
+                self.say(chat_id, f"PANEL_URL: <code>{config.PANEL_URL}</code>\n"
+                                  f"Проверяю доступ…")
+                try:
+                    p = server_mod.Panel(config.PANEL_URL, config.PANEL_USER,
+                                         config.PANEL_PASS)
+                    self.say(chat_id, f"✅ Панель доступна, клиентов: {len(p.list_clients())}")
+                except Exception as exc:
+                    self.say(chat_id, f"❌ Не удалось подключиться: {exc}")
         elif text.startswith("/help"):
             self.say(chat_id, kb.HELP.format(brand=config.BRAND))
         elif text.startswith("/my"):
