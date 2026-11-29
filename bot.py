@@ -504,17 +504,25 @@ class VpnBot:
             self.show_sub(chat_id, user_id)
             return
         happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
+        # прямая ссылка подписки (в ней сразу 3 сервера)
+        raw_sub = ""
+        if self.panel:
+            uuid = server_mod.uuid_from_payload(sub["payload"])
+            client = self.panel.find_by_uuid(uuid) if uuid else None
+            if client and client.get("subId"):
+                raw_sub = f"{config.SUB_UPSTREAM.rstrip('/')}/{client['subId']}"
         if not happ:
             self.say(chat_id, "Панель сервера недоступна — не удалось обновить.",
                      kb.back("menu", "← Меню"))
             return
-        self.say(chat_id,
-                 f"🔄 <b>Подписка обновлена</b>\n\n"
-                 f"Чтобы увидеть свежие данные и <b>3 сервера</b>, переоткрой её в Happ:\n"
-                 f"1. Удали старую подписку в Happ\n"
-                 f"2. Добавь заново по этой ссылке:\n<code>{happ}</code>\n\n"
-                 f"После этого будет 3 сервера на выбор: REALITY · WS · TLS.",
-                 kb.back("my", "← Назад"))
+        lines = [f"🔄 <b>Подписка обновлена</b>\n\n",
+                 f"В Happ зайди в подписку → удали старую → добавь заново.\n"
+                 f"После этого будет <b>3 сервера</b>: REALITY · WS · TLS.\n\n"
+                 f"Happ-ссылка:\n<code>{happ}</code>"]
+        if raw_sub:
+            lines.append(f"\nПрямая ссылка подписки (вставить как обычную подписку):\n"
+                         f"<code>{raw_sub}</code>")
+        self.say(chat_id, "\n".join(lines), kb.back("my", "← Назад"))
 
     # ---------- админ ----------
     def admin_action(self, chat_id: int, user_id: int, action: str) -> None:
