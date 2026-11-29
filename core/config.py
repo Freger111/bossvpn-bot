@@ -1,11 +1,11 @@
-"""Настройки VPN-бота."""
+﻿"""РќР°СЃС‚СЂРѕР№РєРё VPN-Р±РѕС‚Р°."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent          # core/
-BASE = ROOT.parent                              # корень проекта
+BASE = ROOT.parent                              # РєРѕСЂРµРЅСЊ РїСЂРѕРµРєС‚Р°
 DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
 DB_PATH = DATA / "vpn.db"
@@ -25,24 +25,25 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "1.4"
+VERSION = "1.5"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
 
-BRAND = os.environ.get("BRAND", "БоссVPN")
+BRAND = os.environ.get("BRAND", "Р‘РѕСЃСЃVPN")
 SUPPORT = os.environ.get("SUPPORT", "@bossvphbot")
 BOT_USER = os.environ.get("BOT_USERNAME", "bossVPHbot")
+MINI_APP_URL = os.environ.get("MINI_APP_URL", "https://freger111.github.io/bossvpn-bot/")
 PAY_SBP = os.environ.get("PAY_SBP", "+7 900 000-00-00")
-PAY_NAME = os.environ.get("PAY_NAME", "Т-Банк")
-TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "1"))   # пробный период, дней
+PAY_NAME = os.environ.get("PAY_NAME", "Рў-Р‘Р°РЅРє")
+TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "1"))   # РїСЂРѕР±РЅС‹Р№ РїРµСЂРёРѕРґ, РґРЅРµР№
 REF_PERCENT = int(os.environ.get("REF_PERCENT", "10"))
 
 PANEL_URL = os.environ.get("PANEL_URL", "")
 PANEL_USER = os.environ.get("PANEL_USER", "admin")
 PANEL_PASS = os.environ.get("PANEL_PASS", "")
 
-# прокси подписок через домен бота (bothost и т.п.)
+# РїСЂРѕРєСЃРё РїРѕРґРїРёСЃРѕРє С‡РµСЂРµР· РґРѕРјРµРЅ Р±РѕС‚Р° (bothost Рё С‚.Рї.)
 SUB_PORT = int(os.environ.get("SUB_PORT", os.environ.get("PORT", "0")) or 0)
 SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://31.76.225.32/u4r1ak8wekd7wyrv")
 
@@ -67,15 +68,15 @@ def plan_image(code: str):
     return BASE / "vpn_brand" / f"plan_{code}.png"
 
 PLANS = [
-    {"code": "m1", "title": "1 месяц", "days": 30, "price": 99, "gb": 30,
-     "devices": 4, "note": "30 ГБ · до 4 устройств"},
-    {"code": "m3", "title": "3 месяца", "days": 90, "price": 199, "gb": 100,
-     "devices": 6, "note": "100 ГБ · до 6 устройств"},
-    {"code": "m6", "title": "6 месяцев", "days": 180, "price": 349, "gb": 200,
-     "devices": 8, "note": "200 ГБ · до 8 устройств"},
-    {"code": "y1", "title": "12 месяцев", "days": 365, "price": 599, "gb": 500,
-     "devices": 10, "note": "500 ГБ · до 10 устройств"},
-    {"code": "p1", "title": "1 месяц Премиум", "days": 30, "price": 149, "gb": 100,
-     "devices": 6, "note": "100 ГБ · до 6 устройств · приоритетный пинг"},
+    {"code": "m1", "title": "1 РјРµСЃСЏС†", "days": 30, "price": 99, "gb": 30,
+     "devices": 4, "note": "30 Р“Р‘ В· РґРѕ 4 СѓСЃС‚СЂРѕР№СЃС‚РІ"},
+    {"code": "m3", "title": "3 РјРµСЃСЏС†Р°", "days": 90, "price": 199, "gb": 100,
+     "devices": 6, "note": "100 Р“Р‘ В· РґРѕ 6 СѓСЃС‚СЂРѕР№СЃС‚РІ"},
+    {"code": "m6", "title": "6 РјРµСЃСЏС†РµРІ", "days": 180, "price": 349, "gb": 200,
+     "devices": 8, "note": "200 Р“Р‘ В· РґРѕ 8 СѓСЃС‚СЂРѕР№СЃС‚РІ"},
+    {"code": "y1", "title": "12 РјРµСЃСЏС†РµРІ", "days": 365, "price": 599, "gb": 500,
+     "devices": 10, "note": "500 Р“Р‘ В· РґРѕ 10 СѓСЃС‚СЂРѕР№СЃС‚РІ"},
+    {"code": "p1", "title": "1 РјРµСЃСЏС† РџСЂРµРјРёСѓРј", "days": 30, "price": 149, "gb": 100,
+     "devices": 6, "note": "100 Р“Р‘ В· РґРѕ 6 СѓСЃС‚СЂРѕР№СЃС‚РІ В· РїСЂРёРѕСЂРёС‚РµС‚РЅС‹Р№ РїРёРЅРі"},
 ]
 TRIAL_GB = 20
