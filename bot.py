@@ -165,6 +165,19 @@ class VpnBot:
             print("повторное подключение к панели не удалось:", exc)
         return self.panel
 
+    def _fresh_key(self, old_key: str) -> str:
+        """Заменяет ссылку из пула на актуальную с сервера (верный IP/домен)."""
+        panel = self._ensure_panel()
+        uuid = server_mod.uuid_from_payload(old_key)
+        if panel and uuid:
+            try:
+                fresh = panel.fresh_link(uuid)
+                if fresh:
+                    return fresh
+            except Exception as exc:
+                print("fresh_key:", exc)
+        return old_key
+
     # ---------- отправка ----------
     def say(self, chat_id: int, text: str, markup: dict | None = None) -> dict:
         return self.tg.call("sendMessage", chat_id=chat_id, text=text[:4000],
@@ -470,6 +483,7 @@ class VpnBot:
             self.say(order["user_id"],
                      "⚠️ Ключи для этого тарифа закончились. Администратор свяжется с вами.")
             return
+        key = self._fresh_key(key)
         self.db.set_status(order_id, "paid")
         expires = self.db.grant(order["user_id"], order["days"], key)
         # реферальное вознаграждение 15% от фактически оплаченной суммы
@@ -518,6 +532,7 @@ class VpnBot:
         if key is None:
             self.say(chat_id, "Пробники закончились. Загляните позже.")
             return
+        key = self._fresh_key(key)
         expires = self.db.grant(user_id, config.TRIAL_DAYS, key)
         self.db.mark_trial_used(user_id)
         username = user.get("username") or f"client{user_id}"
@@ -556,6 +571,7 @@ class VpnBot:
             if key is None:
                 self.say(chat_id, "⚠️ Ключи этого тарифа закончились — напишите в поддержку.")
                 return
+            key = self._fresh_key(key)
             self.db.use_promo(promo["code"])
             expires = self.db.grant(user_id, plan["days"], key)
             user = self.db.ensure_user(user_id)
