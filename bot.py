@@ -137,6 +137,7 @@ class VpnBot:
         self.username = ""
         self.awaiting_key: dict[int, dict] = {}
         self.awaiting_broadcast: set[int] = set()
+        self.awaiting_promo: set[int] = set()
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
@@ -452,6 +453,18 @@ class VpnBot:
         order = self.db.order(order_id)
         if not order or order["status"] != "awaiting":
             return
+        # пополнение баланса — без выдачи ключа
+        if order["plan_code"] == "topup":
+            self.db.set_status(order_id, "paid")
+            self.db.add_balance(order["user_id"], order["price"])
+            balance = self.db.user(order["user_id"]).get("balance") or 0
+            self.say(order["user_id"],
+                     f"💰 <b>Баланс пополнен</b>\n\n"
+                     f"Зачислено: <b>{kb.money(order['price'])}</b>\n"
+                     f"Текущий баланс: <b>{kb.money(balance)}</b>\n\n"
+                     f"Баланс списывается автоматически при покупке тарифов.",
+                     kb.back("menu", "← Меню"))
+            return
         key = self.db.take_key(order["plan_code"], order_id)
         if key is None:
             self.say(order["user_id"],
@@ -520,6 +533,79 @@ class VpnBot:
             lines.append(f"\n📲 Happ (одним нажатием):\n<code>{happ}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(chat_id, "\n".join(lines), kb.back("help", "📱 Инструкции"))
+
+    # ---------- промокоды / подарки / баланс ----------
+    def cmd_promo(self, chat_id: int, user_id: int) -> None:
+        self.awaiting_promo.add(user_id)
+        self.say(chat_id, "🎬 <b>Активировать промокод</b>\n\n"
+                          "Пришлите код одним сообщением (или /cancel для отмены):")
+
+    def activate_promo(self, chat_id: int, user_id: int, code: str) -> None:
+        promo = self.db.get_promo(code.strip())
+        if not promo:
+            self.say(chat_id, "❌ Такого промокода нет или он уже использован.",
+                     kb.back("menu", "← Меню"))
+            return
+        kind, value = promo["kind"], promo["value"]
+        if kind == "plan":
+            plan = next((p for p in config.PLANS if p["code"] == value), None)
+            if plan is None:
+                self.say(chat_id, "❌ Промокод повреждён.")
+                return
+            key = self.db.take_key(plan["code"], 0)
+            if key is None:
+                self.say(chat_id, "⚠️ Ключи этого тарифа закончились — напишите в поддержку.")
+                return
+            self.db.use_promo(promo["code"])
+            expires = self.db.grant(user_id, plan["days"], key)
+            user = self.db.ensure_user(user_id)
+            happ, _ = self.sync_server_sub(
+                key, expires, rename_to=user.get("username") or f"client{user_id}",
+                comment=f"Промокод {promo['code']}", total_gb=plan.get("gb", 0),
+                limit_ip=plan.get("devices", 0))
+            lines = [f"✅ <b>Промокод активирован!</b>\n\n"
+                     f"Тариф: {plan['title']}\n"
+                     f"Действует до: {time.strftime('%d.%m.%Y', time.localtime(expires))}\n\n"
+                     f"Ключ:\n<code>{key}</code>"]
+            if happ:
+                lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
+            self.say(chat_id, "\n".join(lines), kb.back("menu", "← Меню"))
+        else:
+            amount = int(value or 0)
+            self.db.use_promo(promo["code"])
+            self.db.add_balance(user_id, amount)
+            balance = self.db.user(user_id).get("balance") or 0
+            self.say(chat_id, f"✅ <b>Промокод активирован!</b>\n\n"
+                              f"На баланс зачислено: <b>{kb.money(amount)}</b>\n"
+                              f"Ваш баланс: <b>{kb.money(balance)}</b>",
+                     kb.back("menu", "← Меню"))
+
+    def gift_create(self, chat_id: int, user_id: int, plan_code: str) -> None:
+        plan = next((p for p in config.PLANS if p["code"] == plan_code), None)
+        if plan is None:
+            return
+        code = "GIFT" + "".join(__import__("random").choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+                                for _ in range(6))
+        self.db.create_promo(code, "plan", plan_code, uses=1)
+        self.say(chat_id,
+                 f"🎁 <b>Подарок создан</b>\n\n"
+                 f"Тариф: {plan['title']} ({kb.money(plan['price'])})\n"
+                 f"Код: <code>{code}</code>\n\n"
+                 f"Отправьте код другу — он активирует его в разделе "
+                 f"«🎬 Активировать промокод».\n\n"
+                 f"⚠️ Код одноразовый.",
+                 kb.back("menu", "← Меню"))
+
+    def topup_create(self, chat_id: int, user_id: int, amount: int) -> None:
+        order_id = self.db.create_order(
+            user_id, {"code": "topup", "title": f"Пополнение баланса {kb.money(amount)}",
+                      "price": amount, "days": 0}, price=amount)
+        self.say(chat_id,
+                 f"💰 <b>Заказ #{order_id}</b>\n\n"
+                 f"Пополнение баланса: <b>{kb.money(amount)}</b>\n\n"
+                 f"Переведите по СБП:\n<code>{config.PAY_SBP}</code> ({config.PAY_NAME})\n\n"
+                 f"После перевода нажмите «Я оплатил».",
+                 kb.pay_manual(order_id))
 
     # ---------- подписка ----------
     def show_sub(self, chat_id: int, user_id: int) -> None:
@@ -648,6 +734,17 @@ class VpnBot:
                      "пользователям бота. Для отмены отправьте <code>/cancel</code>.")
         elif action == "sharing":
             self.show_sharing(chat_id)
+        elif action == "promos":
+            rows = self.db.promo_list()
+            lines = ["🎫 <b>Промокоды</b>\n"]
+            if not rows:
+                lines.append("Пока нет промокодов.")
+            for p in rows:
+                val = f"{p['value']} ₽" if p["kind"] == "balance" else p["value"]
+                lines.append(f"· <code>{p['code']}</code> — {val} (осталось: {p['uses_left']})")
+            lines.append("\n<b>Создать:</b> <code>/newpromo КОД СУММА</code>\n"
+                         "Например: <code>/newpromo BOSS100 100</code>")
+            self.say(chat_id, "\n".join(lines), kb.back("adm", "← Админ"))
         elif action == "sources":
             rows = self.db.stats_by_source()
             lines = ["📈 <b>Источники трафика</b>\n"]
@@ -792,15 +889,63 @@ class VpnBot:
         self.say(chat_id, f"{'✅ Готово' if ok else '❌ Не удалось'} ({email})",
                  kb.back("adm", "← Админ"))
 
+    def route_action(self, chat_id: int, user_id: int, act: str) -> None:
+        """Действия из Mini App (web_app_data)."""
+        if act == "my":
+            self.show_sub(chat_id, user_id)
+        elif act == "plans":
+            self.show_plans(chat_id)
+        elif act == "promo":
+            self.cmd_promo(chat_id, user_id)
+        elif act == "gift":
+            self.say(chat_id, "🎁 <b>Отправить VPN в подарок</b>\n\n"
+                              "Выберите тариф — бот создаст подарочный код:", kb.gift_plans())
+        elif act == "invite":
+            link = f"https://t.me/{config.BOT_USER}?start=ref_{user_id}"
+            self.say(chat_id, f"💲 <b>Зарабатывайте вместе с нами!</b>\n\n"
+                              f"Приглашайте друзей — получайте 10% от их покупок бонусом.\n\n"
+                              f"Ваша ссылка:\n<code>{link}</code>",
+                     kb.back("menu", "← Меню"))
+        elif act == "review":
+            self.say(chat_id, "⭐ <b>Спасибо, что вы с нами!</b>\n\n"
+                              "Оставьте отзыв в поддержке — им мы поделимся с новыми клиентами.",
+                     kb.back("support", "💬 Написать отзыв"))
+        elif act == "support":
+            self.say(chat_id, f"💬 Поддержка: {config.SUPPORT}")
+        elif act == "help":
+            self.say(chat_id, kb.HELP.format(brand=config.BRAND))
+        elif act == "about":
+            self.say(chat_id, "ℹ️ <b>О сервисе</b>", kb.about_menu())
+        elif act == "topup":
+            self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\nВыберите сумму:", kb.topup_menu())
+
     def on_message(self, msg: dict) -> None:
         chat_id = msg["chat"]["id"]
         frm = msg.get("from") or {}
         user_id = frm.get("id", chat_id)
         text = (msg.get("text") or "").strip()
 
+        web = msg.get("web_app_data")
+        if web:
+            try:
+                payload = json.loads(web.get("data") or "{}")
+            except Exception:
+                payload = {}
+            self.route_action(chat_id, user_id, payload.get("action") or "")
+            return
+
         if user_id in self.awaiting_key and text and not text.startswith("/"):
             task = self.awaiting_key.pop(user_id)
             self.apply_key_action(chat_id, task, text)
+            return
+
+        if user_id in self.awaiting_promo:
+            self.awaiting_promo.discard(user_id)
+            if text == "/cancel":
+                self.say(chat_id, "Активация промокода отменена.", kb.back("menu", "← Меню"))
+                return
+            if text:
+                self.activate_promo(chat_id, user_id, text)
             return
 
         if user_id in self.awaiting_broadcast:
@@ -850,6 +995,18 @@ class VpnBot:
                     self.say(chat_id, f"✅ Панель доступна, клиентов: {len(p.list_clients())}")
                 except Exception as exc:
                     self.say(chat_id, f"❌ Не удалось подключиться: {exc}")
+        elif text.startswith("/newpromo"):
+            if not self.is_admin(user_id):
+                return
+            parts = text.split()
+            if len(parts) >= 3 and parts[2].isdigit():
+                ok = self.db.create_promo(parts[1], "balance", parts[2], uses=100)
+                self.say(chat_id, f"{'✅ Промокод создан' if ok else '❌ Такой код уже есть'}: "
+                                  f"<code>{parts[1].upper()}</code> на {parts[2]} ₽ "
+                                  f"(100 активаций)")
+            else:
+                self.say(chat_id, "Формат: <code>/newpromo КОД СУММА</code>\n"
+                                  "Например: <code>/newpromo BOSS100 100</code>")
         elif text.startswith("/help"):
             self.say(chat_id, kb.HELP.format(brand=config.BRAND))
         elif text.startswith("/my"):
@@ -899,6 +1056,24 @@ class VpnBot:
                      kb.back("menu", "← Меню"))
         elif data == "trial":
             self.cmd_trial(chat_id, user_id)
+        elif data == "promo":
+            self.cmd_promo(chat_id, user_id)
+        elif data == "gift":
+            self.say(chat_id, "🎁 <b>Отправить VPN в подарок</b>\n\n"
+                              "Выберите тариф — бот создаст подарочный код, "
+                              "который друг активирует в «Активировать промокод»:",
+                     kb.gift_plans())
+        elif data.startswith("gift:"):
+            self.gift_create(chat_id, user_id, data[5:])
+        elif data == "review":
+            self.say(chat_id, "⭐ <b>Спасибо, что вы с нами!</b>\n\n"
+                              "Оставьте отзыв в поддержке — им мы поделимся с новыми клиентами.",
+                     kb.back("support", "💬 Написать отзыв"))
+        elif data == "topup":
+            self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\n"
+                              "Выберите сумму:", kb.topup_menu())
+        elif data.startswith("topup:"):
+            self.topup_create(chat_id, user_id, int(data[6:]))
         elif data == "refresh_sub":
             self.refresh_sub(chat_id, user_id)
         elif data.startswith("card:"):
@@ -995,6 +1170,14 @@ class VpnBot:
                 print("reminder:", exc)
 
     def poll(self) -> None:
+        # кнопка «Меню» в чате открывает Mini App
+        if config.MINI_APP_URL:
+            try:
+                self.tg.call("setChatMenuButton", menu_button={
+                    "type": "web_app", "text": "Меню",
+                    "web_app": {"url": config.MINI_APP_URL}})
+            except Exception as exc:
+                print("menu button:", exc)
         while True:
             try:
                 result = self.tg.call("getUpdates", offset=self.offset, timeout=25,
