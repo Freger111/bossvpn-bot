@@ -17,11 +17,20 @@ NAME = "БОСС"
 TAG = "VPN как у босса"
 
 
+FONTS_DIR = Path(__file__).resolve().parent / "vpn_brand" / "fonts"
+
+
 def font(size: int, bold: bool = True):
-    path = "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf"
-    for candidate in (path, "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+    """Сначала встроенные шрифты (работают на любой ОС), затем системные."""
+    candidates = [
+        FONTS_DIR / ("Unbounded.ttf" if bold else "Manrope.ttf"),
+        FONTS_DIR / "Manrope.ttf",
+        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for candidate in candidates:
         try:
-            return ImageFont.truetype(candidate, size)
+            return ImageFont.truetype(str(candidate), size)
         except Exception:
             continue
     return ImageFont.load_default()
