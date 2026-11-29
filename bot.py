@@ -179,6 +179,19 @@ class VpnBot:
                 print("fresh_key:", exc)
         return old_key
 
+    def sub_url_for(self, payload: str) -> str:
+        """Прямая https-ссылка подписки (Happ её принимает, в отличие от http)."""
+        panel = self._ensure_panel()
+        uuid = server_mod.uuid_from_payload(payload)
+        if panel and uuid:
+            try:
+                client = panel.find_by_uuid(uuid)
+                if client and client.get("subId"):
+                    return f"{config.SUB_HTTPS.rstrip('/')}/{client['subId']}"
+            except Exception as exc:
+                print("sub_url:", exc)
+        return ""
+
     # ---------- отправка ----------
     def say(self, chat_id: int, text: str, markup: dict | None = None) -> dict:
         return self.tg.call("sendMessage", chat_id=chat_id, text=text[:4000],
@@ -531,9 +544,13 @@ class VpnBot:
                  f"Устройств: <b>{plan.get('devices', 1)}</b>\n\n"
                  f"Ваш ключ (скопируйте полностью):\n"
                  f"<code>{key}</code>"]
-        if happ:
-            lines.append(f"\n📲 <b>Happ</b> — подключение в один клик, "
-                         f"там видна подписка и трафик:\n<code>{happ}</code>")
+        sub_url = self.sub_url_for(key)
+        if sub_url:
+            lines.append(f"\n📲 <b>Подписка</b> — вставьте эту ссылку в Happ "
+                         f"(«Добавить подписку»), там виден трафик и срок:\n"
+                         f"<code>{sub_url}</code>")
+        elif happ:
+            lines.append(f"\n📲 <b>Happ</b>:\n<code>{happ}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(order["user_id"], "\n".join(lines), kb.back("help", "📱 Инструкции"))
 
@@ -567,7 +584,10 @@ class VpnBot:
                  f"Действует до: <b>{time.strftime('%d.%m.%Y', time.localtime(expires))}</b>\n"
                  f"Трафик: <b>{config.TRIAL_GB} ГБ</b>\n\n"
                  f"Ваш ключ:\n<code>{key}</code>"]
-        if happ:
+        sub_url = self.sub_url_for(key)
+        if sub_url:
+            lines.append(f"\n📲 Подписка (для Happ):\n<code>{sub_url}</code>")
+        elif happ:
             lines.append(f"\n📲 Happ (одним нажатием):\n<code>{happ}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(chat_id, "\n".join(lines), kb.back("help", "📱 Инструкции"))
@@ -606,7 +626,10 @@ class VpnBot:
                      f"Тариф: {plan['title']}\n"
                      f"Действует до: {time.strftime('%d.%m.%Y', time.localtime(expires))}\n\n"
                      f"Ключ:\n<code>{key}</code>"]
-            if happ:
+            sub_url = self.sub_url_for(key)
+            if sub_url:
+                lines.append(f"\n📲 Подписка (для Happ):\n<code>{sub_url}</code>")
+            elif happ:
                 lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
             self.say(chat_id, "\n".join(lines), kb.back("menu", "← Меню"))
         else:
@@ -686,8 +709,12 @@ class VpnBot:
             except Exception:
                 pass
         happ, _ = self.sync_server_sub(sub["payload"], sub["expires_at"])
-        if happ:
-            lines.append(f"\n📲 Happ (подписка и трафик видны в приложении):\n<code>{happ}</code>")
+        sub_url = self.sub_url_for(sub["payload"])
+        if sub_url:
+            lines.append(f"\n📲 <b>Подписка</b> (вставьте в Happ как подписку — "
+                         f"виден трафик и срок):\n<code>{sub_url}</code>")
+        elif happ:
+            lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
         markup = {"inline_keyboard": [
             [{"text": "🔄 Обновить подписку в Happ", "callback_data": "refresh_sub"}],
@@ -716,16 +743,15 @@ class VpnBot:
             self.say(chat_id, f"❌ Клиент {uuid[:8]}… не найден на сервере.",
                      kb.back("menu", "← Меню"))
             return
-        # пересинхронизация (срок/трафик/имя) + happ-ссылка
+        # пересинхронизация (срок/трафик/имя) + https-ссылка подписки
         happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
-        raw_sub = f"{config.SUB_UPSTREAM.rstrip('/')}/{client.get('subId')}" \
-            if client.get("subId") else ""
+        raw_sub = self.sub_url_for(sub["payload"])
         lines = [f"🔄 <b>Подписка обновлена</b>\n\n",
-                 f"В Happ: удали старую подписку → добавь заново.\n"
-                 f"После этого будет <b>3 сервера</b>: REALITY · WS · TLS.\n\n"
-                 f"Happ-ссылка:\n<code>{happ}</code>"]
-        if raw_sub:
-            lines.append(f"\nПрямая ссылка подписки:\n<code>{raw_sub}</code>")
+                 f"<b>3 сервера</b>: Германия + Финляндия (REALITY · WS · TLS).\n\n"
+                 f"В Happ: «+» → «Добавить подписку» → вставь ссылку:\n"
+                 f"<code>{raw_sub or happ}</code>"]
+        if raw_sub and happ:
+            lines.append(f"\nHapp deep-link:\n<code>{happ}</code>")
         self.say(chat_id, "\n".join(lines), kb.back("my", "← Назад"))
 
     # ---------- админ ----------
