@@ -6,6 +6,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 CSRF_RE = re.compile(r'csrf-token"\s+content="([^"]+)"')
 
@@ -74,11 +75,34 @@ class Panel:
         result = self._request("GET", "/panel/api/inbounds/allLinks")
         return result.get("obj") or []
 
+    def happ_link(self, client_id: int) -> str:
+        """Ссылка для приложения Happ (там видна подписка и трафик)."""
+        result = self._request("POST", f"/panel/api/clients/happLink/{client_id}")
+        obj = result.get("obj") or {}
+        return obj.get("encryptedLink") or ""
+
     def find_by_uuid(self, uuid: str) -> dict | None:
         for client in self.list_clients():
             if client.get("uuid") == uuid:
                 return client
         return None
+
+    def fresh_link(self, uuid: str) -> str:
+        """Актуальная ссылка клиента (порт 443, основной сервер) — с текущим IP."""
+        if not uuid:
+            return ""
+        candidates = []
+        for link in self.links():
+            if f"://{uuid}@" in link and ":443" in link:
+                candidates.append(link)
+        if not candidates:
+            return ""
+        # приоритет — основной сервер (shareAddr панели), иначе первая
+        host = (urlsplit(self.base).hostname or "")
+        for link in candidates:
+            if host and f"@{host}:" in link:
+                return link
+        return candidates[0]
 
 
 def uuid_from_payload(payload: str) -> str:
