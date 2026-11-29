@@ -11,6 +11,7 @@ def money(value: int) -> str:
 def main_menu(admin: bool = False) -> dict:
     rows = [
         [{"text": "🛡 Купить VPN", "callback_data": "plans"}],
+        [{"text": "⚡ 1 месяц Премиум", "callback_data": "plan:p1"}],
         [{"text": "🎁 Пробный день бесплатно", "callback_data": "trial"}],
         [
             {"text": "🔑 Моя подписка", "callback_data": "my"},
@@ -27,7 +28,7 @@ def main_menu(admin: bool = False) -> dict:
 
 
 def plans() -> dict:
-    icons = {"m1": "🛡", "m3": "🚀", "m6": "💎", "y1": "👑"}
+    icons = {"m1": "🛡", "m3": "🚀", "m6": "💎", "y1": "👑", "p1": "⚡"}
     rows = []
     for plan in config.PLANS:
         icon = icons.get(plan["code"], "🛡")
