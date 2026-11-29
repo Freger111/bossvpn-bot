@@ -92,6 +92,20 @@ class VpnBot:
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admins
 
+    def _ensure_panel(self):
+        """Лениво подключается к панели и повторяет попытку, если стартовая не удалась."""
+        if self.panel is not None:
+            return self.panel
+        if not config.PANEL_URL:
+            return None
+        try:
+            self.panel = server_mod.Panel(config.PANEL_URL, config.PANEL_USER,
+                                          config.PANEL_PASS)
+        except Exception as exc:
+            self.panel = None
+            print("повторное подключение к панели не удалось:", exc)
+        return self.panel
+
     # ---------- отправка ----------
     def say(self, chat_id: int, text: str, markup: dict | None = None) -> dict:
         return self.tg.call("sendMessage", chat_id=chat_id, text=text[:4000],
@@ -340,13 +354,14 @@ class VpnBot:
                         total_gb: int = 0, limit_ip: int = 0) -> tuple[str, str]:
         """Ставит срок, трафик, лимит устройств, имя на сервере и возвращает Happ-ссылку."""
         happ, email = "", ""
-        if not self.panel:
+        panel = self._ensure_panel()
+        if not panel:
             return happ, email
         uuid = server_mod.uuid_from_payload(payload)
         if not uuid:
             return happ, email
         try:
-            client = self.panel.find_by_uuid(uuid)
+            client = panel.find_by_uuid(uuid)
             if client:
                 email = client.get("email") or ""
                 fields = {"email": email, "enable": True}   # enable обязательно, иначе отключится
@@ -361,7 +376,7 @@ class VpnBot:
                         ch for ch in rename_to if ch.isalnum() or ch in "_@-")[:24] \
                         or f"client{uuid[:6]}"
                     taken = any(c["email"] == new_email and c["uuid"] != uuid
-                                for c in self.panel.list_clients())
+                                for c in panel.list_clients())
                     if taken:
                         new_email += f"-{uuid[:6]}"
                     fields["email"] = new_email
@@ -369,8 +384,8 @@ class VpnBot:
                 if comment and (client.get("comment") or "") != comment:
                     fields["comment"] = comment
                 if len(fields) > 1 or fields.get("email") != client.get("email"):
-                    self.panel.update(client.get("email") or "", fields)
-                happ = self.panel.happ_link(client["id"])
+                    panel.update(client.get("email") or "", fields)
+                happ = panel.happ_link(client["id"])
         except Exception as exc:
             print("sync_server_sub:", exc)
         return happ, email
@@ -506,9 +521,10 @@ class VpnBot:
         happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
         # прямая ссылка подписки (в ней сразу 3 сервера)
         raw_sub = ""
-        if self.panel:
+        panel = self._ensure_panel()
+        if panel:
             uuid = server_mod.uuid_from_payload(sub["payload"])
-            client = self.panel.find_by_uuid(uuid) if uuid else None
+            client = panel.find_by_uuid(uuid) if uuid else None
             if client and client.get("subId"):
                 raw_sub = f"{config.SUB_UPSTREAM.rstrip('/')}/{client['subId']}"
         if not happ:
