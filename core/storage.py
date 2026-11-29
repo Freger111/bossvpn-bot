@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS promo (
     uses_left  INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reviews (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL DEFAULT 0,
+    name       TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL,
+    photo      TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL
+);
 """
 
 
@@ -346,3 +355,26 @@ class Storage:
             rows = self.db.execute(
                 "SELECT * FROM promo ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    # ---------- отзывы ----------
+    def add_review(self, user_id: int, name: str, text: str, photo: str = "",
+                   status: str = "pending") -> int:
+        with self.lock:
+            cur = self.db.execute(
+                "INSERT INTO reviews(user_id, name, text, photo, status, created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (user_id, name, text, photo, status, int(time.time())))
+            self.db.commit()
+            return int(cur.lastrowid)
+
+    def reviews(self, limit: int = 20, status: str = "approved") -> list[dict]:
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT * FROM reviews WHERE status = ? ORDER BY id DESC LIMIT ?",
+                (status, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_review_status(self, review_id: int, status: str) -> None:
+        with self.lock:
+            self.db.execute("UPDATE reviews SET status = ? WHERE id = ?", (status, review_id))
+            self.db.commit()
