@@ -227,14 +227,17 @@ class VpnBot:
     def welcome(self, chat_id: int, user_id: int, username: str = "",
                 ref_id: int | None = None, source: str = "") -> None:
         self.db.ensure_user(user_id, username, ref_id, source)
-        caption = (f"🛡 <b>{config.BRAND}</b> — VPN без логов и тормозов.\n\n"
-                   f"Подключение за 2 минуты. iOS, Android, Windows.\n"
-                   f"Оплата по СБП — ключ приходит сразу после подтверждения.\n\n"
-                   f"👇 Выберите тариф")
+        caption = (f"🛡 <b>{config.BRAND}</b> — быстрый VPN для работы и поездок\n\n"
+                   f"⚡ Подключение за 2 минуты\n"
+                   f"📱 iOS · Android · Windows\n"
+                   f"🌍 Германия + Финляндия\n"
+                   f"💰 Тарифы от 99 ₽/мес\n\n"
+                   f"👇 Выбери действие")
         self.send_banner(chat_id, caption, kb.main_menu(self.is_admin(user_id)))
 
     def show_plans(self, chat_id: int) -> None:
-        self.say(chat_id, "🛡 <b>Тарифы</b>\n\nВыберите тариф — откроется фото и описание 👇",
+        self.say(chat_id, "🛡 <b>Тарифы</b>\n\n"
+                          "Выбери тариф — откроется карточка с описанием 👇",
                  kb.plans())
 
     def say_qr(self, chat_id: int, data: str, caption: str, markup: dict) -> None:
@@ -300,12 +303,10 @@ class VpnBot:
             return
         left = self.db.keys_left(plan_code)
         text = (f"🛡 <b>{plan['title']}</b>\n\n"
-                f"📅 срок: {plan['days']} дней\n"
-                f"📦 трафик: {plan.get('gb', 0)} ГБ\n"
-                f"⚡ протоколы: REALITY · WS · TLS\n"
-                f"📱 {plan['note']}\n"
-                f"💰 цена: <b>{kb.money(plan['price'])}</b>\n\n"
-                f"🔑 Ключей в наличии: {left}")
+                f"📅 {plan['days']} дней · {plan['note']}\n"
+                f"⚡ REALITY · WS · TLS · XHTTP\n"
+                f"🌍 Германия + Финляндия\n\n"
+                f"💳 <b>{kb.money(plan['price'])}</b>   ·   🔑 в наличии: {left}")
         self.say_card(chat_id, plan, text, kb.plan_card(plan_code))
 
     # ---------- покупка ----------
