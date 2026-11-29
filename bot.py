@@ -136,6 +136,7 @@ class VpnBot:
         self.offset = 0
         self.username = ""
         self.awaiting_key: dict[int, dict] = {}
+        self.awaiting_broadcast: set[int] = set()
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
@@ -639,6 +640,14 @@ class VpnBot:
             self.say(chat_id, "\n".join(lines), {"inline_keyboard": rows})
         elif action == "keysync":
             self.sync_keys(chat_id)
+        elif action == "broadcast":
+            self.awaiting_broadcast.add(user_id)
+            self.say(chat_id,
+                     "📣 <b>Рассылка</b>\n\n"
+                     "Пришлите текст сообщения одним сообщением — разошлю его всем "
+                     "пользователям бота. Для отмены отправьте <code>/cancel</code>.")
+        elif action == "sharing":
+            self.show_sharing(chat_id)
         elif action == "sources":
             rows = self.db.stats_by_source()
             lines = ["📈 <b>Источники трафика</b>\n"]
@@ -745,6 +754,44 @@ class VpnBot:
         except Exception as exc:
             self.say(chat_id, f"❌ Ошибка: {exc}")
 
+    def show_sharing(self, chat_id: int) -> None:
+        """Список клиентов с лимитом устройств и трафиком — для контроля шаринга."""
+        panel = self._ensure_panel()
+        if not panel:
+            self.say(chat_id, "Панель недоступна.", kb.back("adm", "← Админ"))
+            return
+        clients = [c for c in panel.list_clients() if c.get("email")]
+        rows = []
+        for c in clients:
+            used = (c.get("up") or 0) + (c.get("down") or 0)
+            rows.append((c.get("email") or "", c.get("limitIp") or 0,
+                         used, bool(c.get("enable", True))))
+        rows.sort(key=lambda x: -x[2])
+        lines = ["🔒 <b>Анти-шаринг</b>\n\n"
+                 "Лимит устройств (IP) уже ограничивает раздачу ключа.\n"
+                 "Ниже — клиенты по трафику (много трафика = возможно, шаринг):\n"]
+        kb_rows: list[list[dict]] = []
+        for email, limit, used, enabled in rows[:12]:
+            gb = used / 1024 ** 3
+            mark = "❌" if not enabled else ("⚠️" if gb > 80 else "")
+            lines.append(f"{mark} {email}: <b>{gb:.1f} ГБ</b> · лимит {limit} устр.")
+            act = "🔓 Разблокировать" if not enabled else "🔒 Заблокировать"
+            kb_rows.append([{"text": f"{act} {email}",
+                             "callback_data": f"block:{email}"}])
+        kb_rows.append([{"text": "← Админ", "callback_data": "adm"}])
+        self.say(chat_id, "\n".join(lines), {"inline_keyboard": kb_rows})
+
+    def block_client(self, chat_id: int, email: str) -> None:
+        panel = self._ensure_panel()
+        if not panel:
+            self.say(chat_id, "Панель недоступна.", kb.back("adm", "← Админ"))
+            return
+        client = panel.get(email)
+        enable = not bool(client.get("enable", True))
+        ok = panel.update(email, {"email": email, "enable": enable})
+        self.say(chat_id, f"{'✅ Готово' if ok else '❌ Не удалось'} ({email})",
+                 kb.back("adm", "← Админ"))
+
     def on_message(self, msg: dict) -> None:
         chat_id = msg["chat"]["id"]
         frm = msg.get("from") or {}
@@ -754,6 +801,25 @@ class VpnBot:
         if user_id in self.awaiting_key and text and not text.startswith("/"):
             task = self.awaiting_key.pop(user_id)
             self.apply_key_action(chat_id, task, text)
+            return
+
+        if user_id in self.awaiting_broadcast:
+            self.awaiting_broadcast.discard(user_id)
+            if text == "/cancel":
+                self.say(chat_id, "Рассылка отменена.")
+                return
+            if not text:
+                return
+            ids = self.db.all_user_ids()
+            sent = 0
+            for uid in ids:
+                try:
+                    self.say(uid, text)
+                    sent += 1
+                except Exception:
+                    pass
+            self.say(chat_id, f"📣 Разослано: <b>{sent}</b> из {len(ids)}.",
+                     kb.back("adm", "← Админ"))
             return
 
         if text.startswith("/start"):
@@ -848,6 +914,9 @@ class VpnBot:
                 self.say(chat_id, "⚙️ Админ-панель", kb.admin_panel())
         elif data.startswith("adm:"):
             self.admin_action(chat_id, user_id, data[4:])
+        elif data.startswith("block:"):
+            if self.is_admin(user_id):
+                self.block_client(chat_id, data[6:])
         elif data.startswith("key:"):
             self.admin_action(chat_id, user_id, data[4:])
         elif data.startswith("ok:"):
