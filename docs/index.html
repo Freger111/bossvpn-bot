@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>БоссVPN</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #141416;
+    --card: #2b2b2e;
+    --lav: #b0a4e8;
+    --lav-strong: #a99ce4;
+    --text: #f2f2f5;
+    --muted: #9a9aa6;
+    --line: rgba(255,255,255,.06);
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    padding: 14px 12px 28px;
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(176,164,232,.06), transparent 45%),
+      radial-gradient(circle at 85% 80%, rgba(176,164,232,.05), transparent 45%);
+  }
+  .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 9px; }
+  .brand {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-weight: 700; letter-spacing: .5px; font-size: 15px;
+    color: var(--muted); padding: 4px 0 12px; text-transform: uppercase;
+  }
+  .brand b { color: var(--lav); }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; min-height: 52px; padding: 12px 16px;
+    border-radius: 13px; border: none; cursor: pointer;
+    font-size: 16px; font-weight: 600; line-height: 1.2;
+    background: var(--card); color: var(--text);
+    transition: transform .08s ease, filter .15s ease;
+    -webkit-tap-highlight-color: transparent;
+    outline: none;
+  }
+  .btn:active { transform: scale(.985); filter: brightness(1.08); }
+  .btn.lav { background: linear-gradient(180deg, var(--lav) 0%, var(--lav-strong) 100%);
+    color: #1d1a26; }
+  .row { display: flex; gap: 9px; }
+  .row .btn { flex: 1; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 14px; }
+  .footer a { color: var(--lav); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">🛡 <b>БОСС VPN</b></div>
+
+  <button class="btn lav" data-act="my">⚙ Мои подписки</button>
+  <button class="btn" data-act="promo">🎬 Активировать промокод</button>
+  <button class="btn" data-act="gift">🎁 Отправить VPN в подарок</button>
+  <button class="btn lav" data-act="invite">💲 Зарабатывайте вместе с нами!</button>
+  <button class="btn" data-act="review">☆ Оставить отзыв</button>
+  <button class="btn" data-act="support">💬 Поддержка</button>
+  <div class="row">
+    <button class="btn lav" data-act="help">📖 Инструкция</button>
+    <button class="btn" data-act="about">ⓘ О сервисе</button>
+  </div>
+  <button class="btn" data-act="topup">💰 Пополнить баланс</button>
+  <button class="btn" data-act="plans">🛡 Купить VPN</button>
+
+  <div class="footer">БоссVPN · быстрый доступ в интернет</div>
+</div>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor("#141416");
+    tg.setBackgroundColor("#141416");
+  }
+  document.querySelectorAll(".btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.act;
+      if (tg && tg.sendData) {
+        tg.sendData(JSON.stringify({ action: act }));
+        tg.close();
+      }
+    });
+  });
+</script>
+</body>
+</html>
