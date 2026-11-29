@@ -96,24 +96,55 @@ def promo(size: int = 1080) -> Image.Image:
 
 
 def plan_card(title: str, days: str, gb: str, price: str, accent=(58, 215, 255),
-              name: str = "plan.png", size: int = 1080) -> Image.Image:
-    """Карточка тарифа."""
-    img = bg(size, size, (7, 9, 15), (14, 40, 66))
+              size: int = 1080) -> Image.Image:
+    """Карточка тарифа — яркая, с акцентной градиентной подложкой и цветной кнопкой."""
+    top = (8, 10, 16)
+    bottom = tuple(min(255, 10 + int(a * 0.45)) for a in accent)
+    img = Image.new("RGB", (size, size), top)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, size, 12], fill=accent)
-    d.text((80, 90), "БоссVPN", font=font(34, bold=False), fill=GREY)
-    d.text((80, 180), title, font=font(96), fill=WHITE)
+    for y in range(size):
+        t = y / size
+        d.line([(0, y), (size, y)],
+               fill=tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
 
-    items = [("📅", days), ("📦", gb), ("⚡", "REALITY · WS · TLS")]
-    y = 400
-    for emoji, label in items:
-        d.text((90, y), emoji, font=font(60), fill=accent)
-        d.text((190, y + 6), label, font=font(52, bold=False), fill=(210, 220, 240))
-        y += 130
+    # акцентное свечение
+    glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([size * 0.45, -size * 0.35, size * 1.35, size * 0.75], fill=(*accent, 130))
+    gd.ellipse([-size * 0.35, size * 0.55, size * 0.65, size * 1.5], fill=(*accent, 100))
+    glow = glow.filter(ImageFilter.GaussianBlur(int(size * 0.07)))
+    img = Image.alpha_composite(img.convert("RGBA"), glow).convert("RGB")
+    d = ImageDraw.Draw(img)
 
-    d.rounded_rectangle([80, y + 30, 560, y + 170], radius=28, fill=accent)
-    d.text((120, y + 58), price, font=font(80), fill=(7, 9, 15))
-    d.text((120, y + 220), "за период", font=font(40, bold=False), fill=GREY)
+    # верхняя акцентная полоса
+    d.rectangle([0, 0, size, 14], fill=accent)
+
+    # бренд + заголовок
+    d.text((70, 70), "БОСС VPN", font=font(36, bold=False), fill=(170, 180, 210))
+    d.text((70, 150), title, font=font(96), fill=WHITE)
+
+    # щит-иконка + узлы
+    shield(d, int(size * 0.78), int(size * 0.36), int(size * 0.15), accent)
+    for i, (dx, dy) in enumerate([(-0.15, -0.13), (0.13, -0.15), (0.0, 0.16)]):
+        x = int(size * 0.78 + size * dx)
+        yy = int(size * 0.36 + size * dy)
+        d.ellipse([x - 7, yy - 7, x + 7, yy + 7], fill=WHITE if i == 1 else accent)
+
+    # фичи с цветными точками
+    items = [("Срок", days), ("Трафик", gb), ("Протоколы", "REALITY · WS · TLS")]
+    y = 420
+    for label, val in items:
+        d.ellipse([80, y + 24, 102, y + 46], fill=accent)
+        d.text((134, y - 2), label, font=font(38, bold=False), fill=(150, 160, 190))
+        d.text((134, y + 46), val, font=font(56), fill=WHITE)
+        y += 150
+
+    # цветная кнопка с ценой
+    py = y + 6
+    d.rounded_rectangle([70, py, size - 70, py + 180], radius=44, fill=accent)
+    d.text((120, py + 30), price, font=font(84), fill=(8, 10, 16))
+    d.text((120, py + 126), "за период", font=font(36, bold=False), fill=(8, 10, 16))
+
     return img.convert("RGB")
 
 
@@ -129,6 +160,8 @@ def main() -> None:
               accent=(255, 178, 60)).save(OUT / "plan_m6.png")
     plan_card("12 месяцев", "365 дней", "500 ГБ", "599 ₽",
               accent=(46, 214, 118)).save(OUT / "plan_y1.png")
+    plan_card("1 месяц Премиум", "30 дней", "100 ГБ", "149 ₽",
+              accent=(255, 92, 60)).save(OUT / "plan_p1.png")
     print("готово:", [p.name for p in sorted(OUT.glob("*.png"))])
 
 
