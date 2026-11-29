@@ -11,18 +11,26 @@ def money(value: int) -> str:
 def main_menu(admin: bool = False) -> dict:
     rows = [
         [{"text": "🛡 Купить VPN", "callback_data": "plans"}],
-        [{"text": "⚙ Мои подписки", "callback_data": "my"}],
-        [{"text": "🎬 Активировать промокод", "callback_data": "promo"}],
-        [{"text": "🎁 Отправить VPN в подарок", "callback_data": "gift"}],
-        [{"text": "💲 Зарабатывайте вместе с нами!", "callback_data": "invite"}],
-        [{"text": "☆ Оставить отзыв", "callback_data": "review"}],
-        [{"text": "💬 Поддержка", "callback_data": "support"}],
+        [
+            {"text": "⚙ Мои подписки", "callback_data": "my"},
+            {"text": "🎁 Пробный день", "callback_data": "trial"},
+        ],
+        [
+            {"text": "💰 Баланс", "callback_data": "topup"},
+            {"text": "🎬 Промокод", "callback_data": "promo"},
+        ],
+        [
+            {"text": "🎁 Подарить VPN", "callback_data": "gift"},
+            {"text": "💲 Заработок", "callback_data": "invite"},
+        ],
         [
             {"text": "📖 Инструкция", "callback_data": "help"},
             {"text": "ⓘ О сервисе", "callback_data": "about"},
         ],
-        [{"text": "🎁 Пробный день", "callback_data": "trial"}],
-        [{"text": "💰 Пополнить баланс", "callback_data": "topup"}],
+        [
+            {"text": "💬 Поддержка", "callback_data": "support"},
+            {"text": "☆ Отзыв", "callback_data": "review"},
+        ],
     ]
     if admin:
         rows.append([{"text": "⚙️ Админ-панель", "callback_data": "adm"}])
@@ -118,9 +126,12 @@ def back(to: str = "menu", label: str = "← Назад") -> dict:
 
 
 HELP = (
-    "📱 <b>Как подключить {brand}</b>\n\n"
-    "<b>iOS</b>: App Store → «V2RayTun» или «Shadowrocket» → импорт ключа.\n"
-    "<b>Android</b>: Google Play → «v2rayNG» → «+» → импорт из буфера.\n"
-    "<b>Windows</b>: скачайте «v2rayN», вставьте ключ → подключить.\n\n"
-    "Ключ придёт автоматически после оплаты. Просто скопируйте его в приложение."
+    "📲 <b>Как подключить {brand}</b>\n\n"
+    "<b>1.</b> Установи приложение:\n"
+    "· iOS — <b>Happ</b> (App Store)\n"
+    "· Android — <b>Happ</b> или <b>v2rayNG</b> (Google Play)\n"
+    "· Windows — <b>Happ</b> или <b>v2rayN</b>\n\n"
+    "<b>2.</b> Нажми «+» → «Добавить подписку» → вставь ссылку из «⚙ Мои подписки».\n\n"
+    "<b>3.</b> Выбери сервер (🇩🇪 Германия или 🇫🇮 Финляндия) и подключись.\n\n"
+    "Подписка обновляется сама — трафик и срок всегда актуальны."
 )
