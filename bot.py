@@ -491,7 +491,30 @@ class VpnBot:
         if happ:
             lines.append(f"\n📲 Happ (подписка и трафик видны в приложении):\n<code>{happ}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
-        self.say(chat_id, "\n".join(lines), kb.back("menu", "← Меню"))
+        markup = {"inline_keyboard": [
+            [{"text": "🔄 Обновить подписку в Happ", "callback_data": "refresh_sub"}],
+            [{"text": "← Меню", "callback_data": "menu"}],
+        ]}
+        self.say(chat_id, "\n".join(lines), markup)
+
+    def refresh_sub(self, chat_id: int, user_id: int) -> None:
+        """Пересинхронизирует подписку с сервером и даёт свежую Happ-ссылку (3 сервера)."""
+        sub = self.db.sub(user_id)
+        if not sub:
+            self.show_sub(chat_id, user_id)
+            return
+        happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
+        if not happ:
+            self.say(chat_id, "Панель сервера недоступна — не удалось обновить.",
+                     kb.back("menu", "← Меню"))
+            return
+        self.say(chat_id,
+                 f"🔄 <b>Подписка обновлена</b>\n\n"
+                 f"Чтобы увидеть свежие данные и <b>3 сервера</b>, переоткрой её в Happ:\n"
+                 f"1. Удали старую подписку в Happ\n"
+                 f"2. Добавь заново по этой ссылке:\n<code>{happ}</code>\n\n"
+                 f"После этого будет 3 сервера на выбор: REALITY · WS · TLS.",
+                 kb.back("my", "← Назад"))
 
     # ---------- админ ----------
     def admin_action(self, chat_id: int, user_id: int, action: str) -> None:
@@ -699,6 +722,8 @@ class VpnBot:
                      kb.back("menu", "← Меню"))
         elif data == "trial":
             self.cmd_trial(chat_id, user_id)
+        elif data == "refresh_sub":
+            self.refresh_sub(chat_id, user_id)
         elif data.startswith("card:"):
             self.cmd_card_payment(chat_id, user_id, int(data[5:]))
         elif data.startswith("lava:"):
