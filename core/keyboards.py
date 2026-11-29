@@ -78,6 +78,8 @@ def admin_panel() -> dict:
         ],
         [{"text": "🔑 Ключей в наличии", "callback_data": "adm:keys"}],
         [{"text": "🔄 Синхронизировать ключи с сервера", "callback_data": "adm:keysync"}],
+        [{"text": "📣 Рассылка", "callback_data": "adm:broadcast"}],
+        [{"text": "🔒 Анти-шаринг (клиенты)", "callback_data": "adm:sharing"}],
         [{"text": "← Меню", "callback_data": "menu"}],
     ]}
 
