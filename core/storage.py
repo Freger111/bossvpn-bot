@@ -295,6 +295,11 @@ class Storage:
             row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else default
 
+    def all_user_ids(self) -> list[int]:
+        with self.lock:
+            rows = self.db.execute("SELECT id FROM users").fetchall()
+        return [r["id"] for r in rows]
+
     def set_setting(self, key: str, value: str) -> None:
         with self.lock:
             self.db.execute("INSERT INTO settings(key, value) VALUES(?,?)"
