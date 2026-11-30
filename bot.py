@@ -180,6 +180,14 @@ class VpnBot:
                 print("fresh_key:", exc)
         return old_key
 
+    def hy2_link(self, payload: str) -> str:
+        """Hysteria2-ссылка (UDP, быстрее VLESS) для этого клиента."""
+        uuid = server_mod.uuid_from_payload(payload)
+        if not uuid:
+            return ""
+        return (f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
+                f"?sni={config.HY2_SNI}&insecure=0#Германия HY2")
+
     def sub_url_for(self, payload: str) -> str:
         """Прямая https-ссылка подписки (Happ её принимает, в отличие от http)."""
         panel = self._ensure_panel()
@@ -587,6 +595,10 @@ class VpnBot:
                          f"<code>{sub_url}</code>")
         elif happ:
             lines.append(f"\n📲 <b>Happ</b>:\n<code>{happ}</code>")
+        hy2 = self.hy2_link(key)
+        if hy2:
+            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте отдельным "
+                         f"ключом в Happ:\n<code>{hy2}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(order["user_id"], "\n".join(lines), kb.back("help", "📱 Инструкции"))
 
@@ -752,6 +764,10 @@ class VpnBot:
         elif happ:
             lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
+        hy2 = self.hy2_link(sub["payload"])
+        if hy2:
+            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте эту ссылку "
+                         f"в Happ отдельным ключом:\n<code>{hy2}</code>")
         markup = {"inline_keyboard": [
             [{"text": "🔄 Обновить подписку", "callback_data": "refresh_sub"}],
             [{"text": "📷 QR-код подписки", "callback_data": "qr_sub"}],
