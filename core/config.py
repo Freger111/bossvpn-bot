@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "2.4"
+VERSION = "2.5"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
@@ -48,6 +48,10 @@ SUB_PORT = int(os.environ.get("SUB_PORT", os.environ.get("PORT", "0")) or 0)
 SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://31.76.225.32/u4r1ak8wekd7wyrv")
 SUB_HTTPS = os.environ.get("SUB_HTTPS",
                            "https://31.76.225.32.nip.io:8445/u4r1ak8wekd7wyrv")
+
+# Hysteria2 — быстрый UDP-протокол (ссылка выдаётся ботом отдельно)
+HY2_SERVER = os.environ.get("HY2_SERVER", "31.76.225.32:8447")
+HY2_SNI = os.environ.get("HY2_SNI", "31.76.225.32.nip.io")
 
 YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "")
 YOOKASSA_SECRET = os.environ.get("YOOKASSA_SECRET", "")
