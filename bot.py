@@ -181,12 +181,26 @@ class VpnBot:
         return old_key
 
     def hy2_link(self, payload: str) -> str:
-        """Hysteria2-ссылка (UDP, быстрее VLESS) для этого клиента."""
+        """Hysteria2-ссылка (Германия) для этого клиента."""
         uuid = server_mod.uuid_from_payload(payload)
         if not uuid:
             return ""
         return (f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
-                f"?sni={config.HY2_SNI}&insecure=0#Германия HY2")
+                f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2")
+
+    def hy2_links(self, payload: str) -> list[tuple[str, str]]:
+        """Hysteria2-ссылки на оба сервера (UDP, быстрее VLESS)."""
+        uuid = server_mod.uuid_from_payload(payload)
+        if not uuid:
+            return []
+        return [
+            ("🇩🇪 Германия HY2",
+             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
+             f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2"),
+            ("🇫🇮 Финляндия HY2",
+             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER_FI}/"
+             f"?sni={config.HY2_SNI_FI}&insecure=0#🇫🇮 Финляндия HY2"),
+        ]
 
     def sub_url_for(self, payload: str) -> str:
         """Прямая https-ссылка подписки (Happ её принимает, в отличие от http)."""
@@ -595,10 +609,11 @@ class VpnBot:
                          f"<code>{sub_url}</code>")
         elif happ:
             lines.append(f"\n📲 <b>Happ</b>:\n<code>{happ}</code>")
-        hy2 = self.hy2_link(key)
-        if hy2:
-            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте отдельным "
-                         f"ключом в Happ:\n<code>{hy2}</code>")
+        hy2_list = self.hy2_links(key)
+        if hy2_list:
+            lines.append("\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте отдельными ключами в Happ:")
+            for hy2_name, hy2_val in hy2_list:
+                lines.append(f"{hy2_name}:\n<code>{hy2_val}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
         self.say(order["user_id"], "\n".join(lines), kb.back("help", "📱 Инструкции"))
 
@@ -764,10 +779,11 @@ class VpnBot:
         elif happ:
             lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
-        hy2 = self.hy2_link(sub["payload"])
-        if hy2:
-            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте эту ссылку "
-                         f"в Happ отдельным ключом:\n<code>{hy2}</code>")
+        hy2_list = self.hy2_links(sub["payload"])
+        if hy2_list:
+            lines.append("\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте отдельными ключами в Happ:")
+            for hy2_name, hy2_val in hy2_list:
+                lines.append(f"{hy2_name}:\n<code>{hy2_val}</code>")
         markup = {"inline_keyboard": [
             [{"text": "🔄 Обновить подписку", "callback_data": "refresh_sub"}],
             [{"text": "📷 QR-код подписки", "callback_data": "qr_sub"}],
@@ -805,10 +821,11 @@ class VpnBot:
                  f"<code>{raw_sub or happ}</code>"]
         if raw_sub and happ:
             lines.append(f"\nHapp deep-link:\n<code>{happ}</code>")
-        hy2 = self.hy2_link(sub["payload"])
-        if hy2:
-            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавь отдельным "
-                         f"ключом:\n<code>{hy2}</code>")
+        hy2_list = self.hy2_links(sub["payload"])
+        if hy2_list:
+            lines.append("\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавь отдельными ключами:")
+            for hy2_name, hy2_val in hy2_list:
+                lines.append(f"{hy2_name}:\n<code>{hy2_val}</code>")
         self.say(chat_id, "\n".join(lines), kb.back("my", "← Назад"))
 
     # ---------- админ ----------
