@@ -21,7 +21,7 @@ class Panel:
         self._csrf = ""
         self._login()
 
-    def _request(self, method: str, path: str, data: dict | None = None) -> dict:
+    def _raw(self, method: str, path: str, data: dict | None = None) -> dict:
         url = self.base + path
         headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json",
                    "X-CSRF-Token": self._csrf}
@@ -34,13 +34,23 @@ class Panel:
         with self.opener.open(req, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    def _request(self, method: str, path: str, data: dict | None = None) -> dict:
+        try:
+            return self._raw(method, path, data)
+        except urllib.error.HTTPError as exc:
+            # сессия панели протухла -> панель отдаёт 404/401/403. Перелогиниваемся.
+            if exc.code in (401, 403, 404):
+                self._login()
+                return self._raw(method, path, data)
+            raise
+
     def _login(self) -> None:
         with self.opener.open(self.base + "/", timeout=30) as resp:
             page = resp.read().decode("utf-8", "replace")
         match = CSRF_RE.search(page)
         self._csrf = match.group(1) if match else ""
-        result = self._request("POST", "/login",
-                               {"username": self.username, "password": self.password})
+        result = self._raw("POST", "/login",
+                           {"username": self.username, "password": self.password})
         if not result.get("success"):
             raise RuntimeError(f"не удалось войти в панель: {result.get('msg')}")
 
