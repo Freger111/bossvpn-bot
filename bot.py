@@ -918,13 +918,15 @@ class VpnBot:
     # ---------- обработка ----------
     def sync_keys(self, chat_id: int) -> None:
         """Полная пересинхронизация: чистит старые ключи и заливает свежие с панели."""
-        if not self.panel:
-            self.say(chat_id, "Панель не подключена — добавьте PANEL_URL в .env.")
+        panel = self._ensure_panel()
+        if not panel:
+            self.say(chat_id, "Панель не подключена — проверьте PANEL_URL в переменных бота.")
             return
         try:
-            links = self.panel.links()
+            links = panel.links()
         except Exception as exc:
-            self.say(chat_id, f"Не удалось получить ключи с сервера: {exc}")
+            self.say(chat_id, f"Не удалось получить ключи с сервера: {exc}\n"
+                              f"PANEL_URL: <code>{config.PANEL_URL}</code>")
             return
         # берём только REALITY-ссылки (порт 443) — по одной на клиента
         all_vless = [l for l in links if l.startswith("vless://")]
