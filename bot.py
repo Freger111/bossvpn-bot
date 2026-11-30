@@ -800,11 +800,15 @@ class VpnBot:
         happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
         raw_sub = self.sub_url_for(sub["payload"])
         lines = [f"🔄 <b>Подписка обновлена</b>\n\n",
-                 f"<b>3 сервера</b>: Германия + Финляндия (REALITY · WS · TLS).\n\n"
+                 f"<b>6 серверов</b>: Германия + Финляндия (REALITY · WS · TLS).\n\n"
                  f"В Happ: «+» → «Добавить подписку» → вставь ссылку:\n"
                  f"<code>{raw_sub or happ}</code>"]
         if raw_sub and happ:
             lines.append(f"\nHapp deep-link:\n<code>{happ}</code>")
+        hy2 = self.hy2_link(sub["payload"])
+        if hy2:
+            lines.append(f"\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавь отдельным "
+                         f"ключом:\n<code>{hy2}</code>")
         self.say(chat_id, "\n".join(lines), kb.back("my", "← Назад"))
 
     # ---------- админ ----------
