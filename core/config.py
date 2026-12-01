@@ -25,13 +25,14 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "2.6"
+VERSION = "2.7"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
 
 BRAND = os.environ.get("BRAND", "БоссVPN")
-SUPPORT = os.environ.get("SUPPORT", "@bossvphbot")
+SUPPORT = os.environ.get("SUPPORT", "@fr0Li")
+SUPPORT_URL = os.environ.get("SUPPORT_URL", "https://t.me/fr0Li")
 BOT_USER = os.environ.get("BOT_USERNAME", "bossVPHbot")
 MINI_APP_URL = os.environ.get("MINI_APP_URL", "")
 PAY_SBP = os.environ.get("PAY_SBP", "+7 900 000-00-00")
