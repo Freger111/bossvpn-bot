@@ -140,6 +140,7 @@ class VpnBot:
         self.awaiting_broadcast: set[int] = set()
         self.awaiting_promo: set[int] = set()
         self.awaiting_review: set[int] = set()
+        self.awaiting_support: set[int] = set()
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
@@ -1073,13 +1074,25 @@ class VpnBot:
                               "Оставьте отзыв в поддержке — им мы поделимся с новыми клиентами.",
                      kb.back("support", "💬 Написать отзыв"))
         elif act == "support":
-            self.say(chat_id, f"💬 Поддержка: {config.SUPPORT}")
+            self.show_support(chat_id)
         elif act == "help":
             self.say(chat_id, kb.HELP.format(brand=config.BRAND))
         elif act == "about":
             self.say(chat_id, "ℹ️ <b>О сервисе</b>", kb.about_menu())
         elif act == "topup":
             self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\nВыберите сумму:", kb.topup_menu())
+
+    def show_support(self, chat_id: int) -> None:
+        markup = {"inline_keyboard": [
+            [{"text": "💬 Открыть чат с поддержкой", "url": config.SUPPORT_URL}],
+            [{"text": "✍️ Оставить заявку", "callback_data": "support_form"}],
+            [{"text": "← Меню", "callback_data": "menu"}],
+        ]}
+        self.say(chat_id, f"💬 <b>Техподдержка</b>\n\n"
+                          f"Напишите нам: <b>{config.SUPPORT}</b>\n"
+                          f"Отвечаем ежедневно, обычно в течение часа.\n\n"
+                          f"Или оставьте заявку — бот передаст её в поддержку.",
+                 markup)
 
     def show_reviews(self, chat_id: int, limit: int = 5) -> None:
         rows = self.db.reviews(limit)
@@ -1162,6 +1175,28 @@ class VpnBot:
                                      reply_markup=approve_kb)
                     else:
                         self.say(admin, cap, approve_kb)
+                except Exception:
+                    pass
+            return
+
+        if user_id in self.awaiting_support:
+            self.awaiting_support.discard(user_id)
+            if text == "/cancel":
+                self.say(chat_id, "Отменено.", kb.back("menu", "← Меню"))
+                return
+            if not text:
+                self.say(chat_id, "Опишите проблему текстом.")
+                return
+            self.say(chat_id, "✅ <b>Заявка отправлена в поддержку.</b>\n"
+                              f"Ответим здесь или напишите напрямую: {config.SUPPORT}",
+                     kb.back("menu", "← Меню"))
+            who = frm.get("username") or frm.get("first_name") or "—"
+            for admin in self.admins:
+                try:
+                    self.say(admin, f"🆘 <b>Заявка в поддержку</b>\n\n"
+                                    f"От: {who} (id {user_id})\n\n{text}",
+                             {"inline_keyboard": [[
+                                 {"text": "💬 Ответить", "url": f"tg://user?id={user_id}"}]]})
                 except Exception:
                     pass
             return
@@ -1253,7 +1288,11 @@ class VpnBot:
         elif data == "help":
             self.say(chat_id, kb.HELP.format(brand=config.BRAND))
         elif data == "support":
-            self.say(chat_id, f"💬 Поддержка: {config.SUPPORT}")
+            self.show_support(chat_id)
+        elif data == "support_form":
+            self.awaiting_support.add(user_id)
+            self.say(chat_id, "✍️ <b>Оставить заявку в поддержку</b>\n\n"
+                              "Опишите проблему одним сообщением — ответим здесь, в боте.")
         elif data == "about":
             self.say(chat_id, "ℹ️ <b>О сервисе</b>", kb.about_menu())
         elif data == "about:policy":
