@@ -346,6 +346,17 @@ class Storage:
             rows = self.db.execute("SELECT id FROM users").fetchall()
         return [r["id"] for r in rows]
 
+    def setting_keys(self, prefix: str) -> list[str]:
+        with self.lock:
+            rows = self.db.execute("SELECT key FROM settings WHERE key LIKE ?",
+                                   (prefix + "%",)).fetchall()
+        return [r["key"] for r in rows]
+
+    def del_setting(self, key: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM settings WHERE key = ?", (key,))
+            self.db.commit()
+
     def set_setting(self, key: str, value: str) -> None:
         with self.lock:
             self.db.execute("INSERT INTO settings(key, value) VALUES(?,?)"
@@ -406,6 +417,12 @@ class Storage:
                 "SELECT * FROM reviews WHERE status = ? ORDER BY id DESC LIMIT ?",
                 (status, limit)).fetchall()
         return [dict(r) for r in rows]
+
+    def get_review(self, review_id: int) -> dict:
+        with self.lock:
+            row = self.db.execute("SELECT * FROM reviews WHERE id = ?",
+                                  (review_id,)).fetchone()
+        return dict(row) if row else {}
 
     def set_review_status(self, review_id: int, status: str) -> None:
         with self.lock:

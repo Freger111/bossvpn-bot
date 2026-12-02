@@ -68,6 +68,8 @@ BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "7"))
 ENOT_SHOP_ID = os.environ.get("ENOT_SHOP_ID", "")
 REMIND_DAYS = int(os.environ.get("REMIND_DAYS", "3"))
 RENEWAL_DISCOUNT_PCT = int(os.environ.get("RENEWAL_DISCOUNT_PCT", "20"))
+REVIEW_ASK_DAYS = int(os.environ.get("REVIEW_ASK_DAYS", "3"))
+REVIEW_BONUS = int(os.environ.get("REVIEW_BONUS", "50"))  # 0 — отключить
 # 0 — отключить персональную скидку на продление
 REMIND_EXPIRED_DAYS = int(os.environ.get("REMIND_EXPIRED_DAYS", "7"))
 

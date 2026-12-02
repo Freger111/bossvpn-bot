@@ -215,6 +215,7 @@ class VpnBot:
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
+        self._last_review_ask = 0.0
         self._consec_errors = 0
         self._last_poll_alert = 0.0
         self._last_report_day = ""
@@ -711,6 +712,8 @@ class VpnBot:
         key = self._fresh_key(key)
         self.db.set_status(order_id, "paid")
         expires = self.db.grant(order["user_id"], order["days"], key)
+        self.db.set_setting(f"reviewask:{order['user_id']}",
+                            str(int(time.time()) + config.REVIEW_ASK_DAYS * 86400))
         # реферальное вознаграждение 15% от фактически оплаченной суммы
         buyer = self.db.user(order["user_id"])
         ref_id = buyer.get("ref_id")
@@ -1482,6 +1485,12 @@ class VpnBot:
             if self.is_admin(user_id):
                 rid = int(data[6:])
                 self.db.set_review_status(rid, "approved")
+                review = self.db.get_review(rid)
+                if review and review.get("user_id") and config.REVIEW_BONUS > 0:
+                    self.db.add_balance(review["user_id"], config.REVIEW_BONUS)
+                    self.say(review["user_id"],
+                             f"⭐ Спасибо за отзыв! На баланс зачислено "
+                             f"<b>{kb.money(config.REVIEW_BONUS)}</b>.")
                 self.say(chat_id, "✅ Отзыв опубликован.", kb.back("adm", "← Админ"))
         elif data.startswith("revno:"):
             if self.is_admin(user_id):
@@ -1588,6 +1597,10 @@ class VpnBot:
         if now - self._last_remind >= 3600:
             self._last_remind = now
             self.send_reminders()
+        # автопросьба отзыва через REVIEW_ASK_DAYS дней после покупки
+        if config.REVIEW_BONUS > 0 and now - self._last_review_ask >= 3600:
+            self._last_review_ask = now
+            self.send_review_requests()
         # ежедневный отчёт админам
         today = time.strftime("%Y-%m-%d")
         if self._last_report_day != today:
@@ -1612,6 +1625,26 @@ class VpnBot:
         self._last_backup_day = today
         if dest:
             log("создана копия базы:", dest)
+
+    def send_review_requests(self) -> None:
+        """Через REVIEW_ASK_DAYS дней после покупки просим отзыв (бонус за одобренный)."""
+        for key in self.db.setting_keys("reviewask:"):
+            try:
+                due = int(self.db.setting(key) or 0)
+            except ValueError:
+                self.db.del_setting(key)
+                continue
+            if time.time() < due:
+                continue
+            try:
+                uid = int(key.split(":", 1)[1])
+                self.say(uid,
+                         f"⭐ Как вам {config.BRAND}?\n\nОставьте отзыв — после одобрения "
+                         f"зачислим <b>{kb.money(config.REVIEW_BONUS)}</b> на баланс.",
+                         kb.back("review_write", "✍️ Оставить отзыв"))
+            except Exception as exc:
+                log("review ask:", exc)
+            self.db.del_setting(key)
 
     def send_daily_report(self) -> None:
         """Ежедневный отчёт админам: продажи за вчерашний день и источники."""
@@ -1812,6 +1845,21 @@ def selftest() -> int:
     code2, amount2 = bot.renewal_offer(42, int(time.time()) + 86400 * 3)
     check("скидка не дублируется", code2 == code and amount2 == amount)
     check("промокод одноразовый", db.get_promo(code).get("uses_left") == 1)
+
+    print("7c. Отзывы с бонусом")
+    check("таймер отзыва поставлен при выдаче", db.setting("reviewask:42") != "")
+    db.del_setting("reviewask:42")
+    db.set_setting("reviewask:42", str(int(time.time()) - 60))
+    bot.send_review_requests()
+    check("просьба отзыва отправлена", "отзыв" in t.calls[-1][1].get("text", ""))
+    check("просьба не повторится", db.setting("reviewask:42") == "")
+    rid = db.add_review(42, "user42", "Отличный VPN", status="pending")
+    bal0 = db.user(42).get("balance") or 0
+    bot.on_callback({"id": "q1", "data": f"revok:{rid}", "from": {"id": 1},
+                     "message": {"chat": {"id": 1}, "message_id": 9}})
+    check("отзыв одобрен", any(r["id"] == rid for r in db.reviews(status="approved")))
+    check("бонус за отзыв зачислен",
+          db.user(42).get("balance") == bal0 + config.REVIEW_BONUS)
     _src = open(Path(__file__).resolve().parent / "core" / "config.py",
                 encoding="utf-8").read()
     check("в config.py нет IP серверов", "31.76." not in _src)
