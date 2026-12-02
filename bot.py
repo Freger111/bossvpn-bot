@@ -360,6 +360,11 @@ class VpnBot:
         order_id = self.db.create_order(user_id, plan, price=price, balance_used=balance_used)
         if balance_used:
             self.db.add_balance(user_id, -balance_used)
+        if price <= 0:
+            # баланс покрыл тариф целиком — выдаём сразу, без СБП и ожидания админа
+            self.db.set_status(order_id, "awaiting")
+            self.deliver(order_id)
+            return
         text = (f"🧾 <b>Заказ #{order_id}</b>\n\n"
                 f"Тариф: {plan['title']}\n"
                 f"Сумма: <b>{kb.money(price)}</b>")
@@ -702,12 +707,21 @@ class VpnBot:
             if plan is None:
                 self.say(chat_id, "❌ Промокод повреждён.")
                 return
+            if not self.db.use_promo(promo["code"]):
+                self.say(chat_id, "❌ Промокод уже использован.", kb.back("menu", "← Меню"))
+                return
             key = self.db.take_key(plan["code"], 0)
             if key is None:
                 self.say(chat_id, "⚠️ Ключи этого тарифа закончились — напишите в поддержку.")
+                for admin in self.admins:
+                    try:
+                        self.say(admin, f"⚠️ Промокод <code>{promo['code']}</code> "
+                                        f"активирован, но ключи «{plan['title']}» "
+                                        f"закончились — выдайте подписку вручную.")
+                    except Exception:
+                        pass
                 return
             key = self._fresh_key(key)
-            self.db.use_promo(promo["code"])
             expires = self.db.grant(user_id, plan["days"], key)
             user = self.db.ensure_user(user_id)
             happ, _ = self.sync_server_sub(
@@ -726,7 +740,9 @@ class VpnBot:
             self.say(chat_id, "\n".join(lines), kb.back("menu", "← Меню"))
         else:
             amount = int(value or 0)
-            self.db.use_promo(promo["code"])
+            if not self.db.use_promo(promo["code"]):
+                self.say(chat_id, "❌ Промокод уже использован.", kb.back("menu", "← Меню"))
+                return
             self.db.add_balance(user_id, amount)
             balance = self.db.user(user_id).get("balance") or 0
             self.say(chat_id, f"✅ <b>Промокод активирован!</b>\n\n"

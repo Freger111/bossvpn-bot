@@ -255,7 +255,7 @@ class Storage:
         with self.lock:
             paid = self.db.execute(
                 "SELECT COUNT(*) c, COALESCE(SUM(price),0) s FROM orders"
-                " WHERE status = 'paid'").fetchone()
+                " WHERE status = 'paid' AND plan_code != 'topup'").fetchone()
             users = self.db.execute("SELECT COUNT(*) c FROM users").fetchone()
             active = self.db.execute(
                 "SELECT COUNT(*) c FROM subs WHERE expires_at > ?",
@@ -342,13 +342,16 @@ class Storage:
                                   (code.upper(),)).fetchone()
         return dict(row) if row else {}
 
-    def use_promo(self, code: str) -> None:
+    def use_promo(self, code: str) -> int:
+        """Атомарно расходует активацию. Возвращает число фактически списанных активаций."""
         with self.lock:
-            self.db.execute("UPDATE promo SET uses_left = uses_left - 1 WHERE code = ?",
-                            (code.upper(),))
+            cur = self.db.execute(
+                "UPDATE promo SET uses_left = uses_left - 1"
+                " WHERE code = ? AND uses_left > 0", (code.upper(),))
             self.db.execute("DELETE FROM promo WHERE code = ? AND uses_left <= 0",
                             (code.upper(),))
             self.db.commit()
+            return int(cur.rowcount)
 
     def promo_list(self, limit: int = 20) -> list[dict]:
         with self.lock:
