@@ -328,6 +328,14 @@ class Storage:
         return {"paid_orders": int(paid["c"]), "revenue": int(paid["s"]),
                 "new_users": int(users["c"])}
 
+    def last_paid_order(self, user_id: int) -> dict:
+        """Последний оплаченный заказ пользователя (не пополнение)."""
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM orders WHERE user_id = ? AND status = 'paid'"
+                " AND plan_code != 'topup' ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
+        return dict(row) if row else {}
+
     def setting(self, key: str, default: str = "") -> str:
         with self.lock:
             row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()

@@ -4,9 +4,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import random
 import shutil
 import sqlite3
 import ssl
+import string
 import sys
 import tempfile
 import time
@@ -1633,16 +1635,47 @@ class VpnBot:
             except Exception as exc:
                 log("daily report:", exc)
 
+    def renewal_offer(self, user_id: int, expires_at: int) -> tuple[str, int]:
+        """Персональный промокод на продление (одна активация на период подписки)."""
+        key = f"renewal:{user_id}:{expires_at}"
+        existing = self.db.setting(key)
+        if existing:
+            promo = self.db.get_promo(existing)
+            if promo and int(promo.get("uses_left", 0)) > 0:
+                return promo["code"], int(promo["value"])
+            return "", 0  # уже использован — второй раз скидку не даём
+        order = self.db.last_paid_order(user_id)
+        plan = next((p for p in config.PLANS if p["code"] == order.get("plan_code")),
+                    None) or config.PLANS[0]
+        amount = max(10, round(plan["price"] * config.RENEWAL_DISCOUNT_PCT / 100))
+        for _ in range(10):
+            code = "REN" + "".join(random.choice(string.ascii_uppercase + string.digits)
+                                    for _ in range(6))
+            if self.db.create_promo(code, "balance", str(amount), uses=1):
+                break
+        else:
+            return "", 0
+        self.db.set_setting(key, code)
+        return code, amount
+
     def send_reminders(self) -> None:
         today = time.strftime("%Y-%m-%d")
         for sub in self.db.expiring_subs(config.REMIND_DAYS):
             if sub.get("reminded_day") == today:
                 continue
             days_left = (sub["expires_at"] - int(time.time())) // 86400 + 1
+            offer = ""
+            if config.RENEWAL_DISCOUNT_PCT > 0:
+                code, amount = self.renewal_offer(sub["user_id"], sub["expires_at"])
+                if code:
+                    offer = (f"\n🎁 Персональная скидка <b>{config.RENEWAL_DISCOUNT_PCT}%</b>: "
+                             f"промокод <code>{code}</code> даст <b>{kb.money(amount)}</b> "
+                             f"на баланс.\nАктивируйте его в «💰 Баланс → 🎬 Промокод» "
+                             f"и продлите тариф со скидкой.")
             try:
                 self.say(sub["user_id"],
                          f"⏳ Ваша подписка заканчивается через <b>{days_left} дн.</b>\n"
-                         f"Продлите, чтобы VPN не отключился.",
+                         f"Продлите, чтобы VPN не отключился.{offer}",
                          kb.back("plans", "🛡 Продлить"))
                 self.db.set_reminded(sub["user_id"], today)
             except Exception as exc:
@@ -1771,6 +1804,14 @@ def selftest() -> int:
         db.use_promo("TEST5X")
     check("многоразовый исчерпан", db.get_promo("TEST5X") == {})
     check("исчерпанный не уходит в минус", db.use_promo("TEST5X") == 0)
+
+    print("7b. Скидка продления")
+    code, amount = bot.renewal_offer(42, int(time.time()) + 86400 * 3)
+    check("скидка создаётся", bool(code) and amount == round(config.PLANS[0]["price"]
+                                                             * config.RENEWAL_DISCOUNT_PCT / 100))
+    code2, amount2 = bot.renewal_offer(42, int(time.time()) + 86400 * 3)
+    check("скидка не дублируется", code2 == code and amount2 == amount)
+    check("промокод одноразовый", db.get_promo(code).get("uses_left") == 1)
 
     print("8. Оплата бонусами целиком")
     db.add_keys("m1", ["vless://bonus-key-1"])
