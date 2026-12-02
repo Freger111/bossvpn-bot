@@ -1527,9 +1527,9 @@ class VpnBot:
                 self.say(order["user_id"], "❌ Оплата не подтверждена. Свяжитесь с поддержкой.")
             self.say(chat_id, "Отклонено.")
 
-        # старое сообщение с кнопкой удаляем — остаётся только новое
-        # (админские карточки не трогаем: сохраняется история подтверждений)
-        if not self.is_admin(user_id):
+        # старое сообщение с кнопкой удаляем — остаётся только новое.
+        # Карточки подтверждения заказов (ok:/no:) не трогаем: там история решений.
+        if not (data.startswith("ok:") or data.startswith("no:")):
             try:
                 self.tg.call("deleteMessage", chat_id=chat_id,
                              message_id=query["message"]["message_id"])
