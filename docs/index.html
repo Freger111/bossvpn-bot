@@ -8,12 +8,12 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg: #141416;
-    --card: #2b2b2e;
-    --lav: #b0a4e8;
-    --lav-strong: #a99ce4;
-    --text: #f2f2f5;
-    --muted: #9a9aa6;
+    --bg: #0B1220;
+    --card: #1E293B;
+    --lav: #3B82F6;
+    --lav-strong: #2563EB;
+    --text: #EAF1FB;
+    --muted: #94A3B8;
     --line: rgba(255,255,255,.06);
   }
   body {
@@ -23,8 +23,8 @@
     min-height: 100vh;
     padding: 14px 12px 28px;
     background-image:
-      radial-gradient(circle at 20% 10%, rgba(176,164,232,.06), transparent 45%),
-      radial-gradient(circle at 85% 80%, rgba(176,164,232,.05), transparent 45%);
+      radial-gradient(circle at 20% 10%, rgba(59,130,246,.08), transparent 45%),
+      radial-gradient(circle at 85% 80%, rgba(59,130,246,.07), transparent 45%);
   }
   .wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 9px; }
   .brand {
@@ -45,7 +45,7 @@
   }
   .btn:active { transform: scale(.985); filter: brightness(1.08); }
   .btn.lav { background: linear-gradient(180deg, var(--lav) 0%, var(--lav-strong) 100%);
-    color: #1d1a26; }
+    color: #FFFFFF; }
   .row { display: flex; gap: 9px; }
   .row .btn { flex: 1; }
   .footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 14px; }
@@ -77,8 +77,8 @@
   if (tg) {
     tg.ready();
     tg.expand();
-    tg.setHeaderColor("#141416");
-    tg.setBackgroundColor("#141416");
+    tg.setHeaderColor("#0B1220");
+    tg.setBackgroundColor("#0B1220");
   }
   document.querySelectorAll(".btn").forEach(btn => {
     btn.addEventListener("click", () => {
