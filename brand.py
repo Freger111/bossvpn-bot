@@ -104,7 +104,7 @@ def promo(size: int = 1080) -> Image.Image:
     return img.convert("RGB")
 
 
-def plan_card(title: str, days: str, gb: str, price: str, accent=(58, 215, 255),
+def plan_card(title: str, days: str, gb: str, price: str, accent=(59, 130, 246),
               size: int = 1080) -> Image.Image:
     """Карточка тарифа — яркая, с акцентной градиентной подложкой и цветной кнопкой."""
     top = (8, 10, 16)
@@ -163,15 +163,15 @@ def main() -> None:
     banner(1280, 640).save(OUT / "banner_1280x640.png")
     promo(1080).save(OUT / "promo_1080.png")
 
-    plan_card("1 месяц", "30 дней", "30 ГБ", "99 ₽").save(OUT / "plan_m1.png")
+    plan_card("1 месяц", "30 дней", "30 ГБ", "99 ₽", accent=(125, 211, 252)).save(OUT / "plan_m1.png")
     plan_card("3 месяца", "90 дней", "100 ГБ", "199 ₽",
-              accent=(124, 92, 255)).save(OUT / "plan_m3.png")
+              accent=(59, 130, 246)).save(OUT / "plan_m3.png")
     plan_card("6 месяцев", "180 дней", "200 ГБ", "349 ₽",
-              accent=(255, 178, 60)).save(OUT / "plan_m6.png")
+              accent=(37, 99, 235)).save(OUT / "plan_m6.png")
     plan_card("12 месяцев", "365 дней", "500 ГБ", "599 ₽",
-              accent=(46, 214, 118)).save(OUT / "plan_y1.png")
+              accent=(29, 78, 216)).save(OUT / "plan_y1.png")
     plan_card("1 месяц Премиум", "30 дней", "100 ГБ", "149 ₽",
-              accent=(255, 92, 60)).save(OUT / "plan_p1.png")
+              accent=(129, 140, 248)).save(OUT / "plan_p1.png")
     print("готово:", [p.name for p in sorted(OUT.glob("*.png"))])
 
 
