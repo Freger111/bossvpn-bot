@@ -781,6 +781,10 @@ class VpnBot:
                          f"виден трафик и срок):\n<code>{sub_url}</code>")
         elif happ:
             lines.append(f"\n📲 Happ:\n<code>{happ}</code>")
+        if sub_url:
+            sub_id = sub_url.rstrip("/").split("/")[-1]
+            lines.append(f"\n🆔 <b>ID подписки</b> (для личного кабинета): "
+                         f"<code>{sub_id}</code>")
         lines.append(f"\nКлюч:\n<code>{sub['payload']}</code>")
         hy2_list = self.hy2_links(sub["payload"])
         if hy2_list:
