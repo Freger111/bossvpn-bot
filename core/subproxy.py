@@ -21,7 +21,7 @@ HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate",
 class SubProxy(BaseHTTPRequestHandler):
     server_version = "SubProxy/1.0"
 
-    def _proxy(self) -> None:
+    def _proxy(self, head: bool = False) -> None:
         parts = urlsplit(self.path)
         if parts.path != "/healthz" and not parts.path.startswith("/sub/"):
             self.send_error(404, "not found")
@@ -53,7 +53,11 @@ class SubProxy(BaseHTTPRequestHandler):
                         self.send_header(key, value)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if not head:
+                    try:
+                        self.wfile.write(body)
+                    except (BrokenPipeError, ConnectionError):
+                        pass  # клиент ушёл — не падаем
         except urllib.error.HTTPError as exc:
             body = exc.read() or b""
             self.send_response(exc.code)
@@ -68,8 +72,11 @@ class SubProxy(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
-    do_GET = _proxy
-    do_HEAD = _proxy
+    def do_GET(self) -> None:
+        self._proxy()
+
+    def do_HEAD(self) -> None:
+        self._proxy(head=True)
 
     def log_message(self, fmt, *args) -> None:  # тихие логи
         pass

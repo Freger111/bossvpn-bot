@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from core import config  # noqa: E402
 from core import server as server_mod  # noqa: E402
-from core.storage import Storage  # noqa: E402
 
 
 def get_panel():
