@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import time
 import json
 import urllib.error
 import urllib.parse
@@ -62,6 +63,8 @@ def status(payment: dict) -> str:
 LAVA = "https://api.lava.ru"
 import hashlib
 import hmac as _hmac
+
+FK_API = "https://api.fk.life/v1"
 
 
 def _lava_signature(secret: str, data: dict) -> str:
@@ -161,3 +164,46 @@ def fk_verify_notification(merchant_id: str, secret_word2: str, amount: str,
     expected = hashlib.md5(
         f"{merchant_id}:{amount}:{secret_word2}:{order_id}".encode()).hexdigest()
     return sign == expected
+
+def fk_status(api_key: str, shop_id: str, order_id: int) -> str:
+    """Статус заказа в API FreeKassa (v1): paid / fail / pending / unknown.
+
+    Запрос POST на https://api.fk.life/v1/orders, подпись — HMAC-SHA256
+    от значений параметров, отсортированных по ключам и объединённых «|»,
+    ключ — API-ключ магазина. Статусы FK: 0 новый, 1 оплачен, 6 возврат,
+    8 ошибка, 9 отмена.
+    """
+    data = {"shopId": int(shop_id), "nonce": int(time.time() * 1000),
+            "orderId": int(order_id)}
+    message = "|".join(str(data[k]) for k in sorted(data))
+    data["signature"] = _hmac.new(api_key.encode(), message.encode(),
+                                  hashlib.sha256).hexdigest()
+    req = urllib.request.Request(
+        FK_API + "/orders", data=json.dumps(data).encode(),
+        headers={"Accept": "application/json", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
+        return "unknown"
+    if isinstance(result, dict) and result.get("type") == "error":
+        return "unknown"
+    items = []
+    if isinstance(result, list):
+        items = result
+    elif isinstance(result, dict):
+        for key in ("results", "result", "orders", "data"):
+            value = result.get(key)
+            if isinstance(value, list):
+                items = value
+                break
+    if not items or not items[0]:
+        return "unknown"
+    st = items[0].get("orderStatus", items[0].get("status"))
+    if st in (1, "1"):
+        return "paid"
+    if st in (6, 8, 9, "6", "8", "9"):
+        return "fail"
+    if st in (0, "0"):
+        return "pending"
+    return "unknown"

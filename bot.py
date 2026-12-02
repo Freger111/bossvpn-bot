@@ -407,11 +407,9 @@ class VpnBot:
                 {"text": "💳 Оплатить картой",
                  "callback_data": f"enot:{order_id}"}])
         if config.FK_MERCHANT_ID and config.FK_SECRET1:
-            fk_url = pay_mod.fk_create_link(config.FK_MERCHANT_ID, config.FK_SECRET1,
-                                            price, order_id, user_id)
-            if fk_url:
-                markup["inline_keyboard"].insert(0, [
-                    {"text": "💳 Оплатить картой (FreeKassa)", "url": fk_url}])
+            markup["inline_keyboard"].insert(0, [
+                {"text": "💳 Оплатить картой (FreeKassa)",
+                 "callback_data": f"fk:{order_id}"}])
         self.say(chat_id, text, markup)
 
     def cmd_enot_payment(self, chat_id: int, user_id: int, order_id: int) -> None:
@@ -432,6 +430,30 @@ class VpnBot:
         self.say(chat_id,
                  f"💳 <b>Оплата картой</b>\n\nСумма: {kb.money(order['price'])}\n\n"
                  f"Нажмите кнопку и оплатите, затем «Проверить оплату».",
+                 {"inline_keyboard": [
+                     [{"text": "💳 Перейти к оплате", "url": url}],
+                     [{"text": "🔄 Проверить оплату",
+                       "callback_data": f"checkpay:{order_id}"}],
+                 ]})
+
+    def cmd_fk_payment(self, chat_id: int, user_id: int, order_id: int) -> None:
+        order = self.db.order(order_id)
+        if not order or order["user_id"] != user_id:
+            return
+        if order["status"] != "new":
+            self.say(chat_id, "Заказ уже обработан.")
+            return
+        url = pay_mod.fk_create_link(config.FK_MERCHANT_ID, config.FK_SECRET1,
+                                     order["price"], order_id, user_id)
+        if not url:
+            self.say(chat_id, "Не удалось создать платёж. Попробуйте по СБП.",
+                     kb.pay_manual(order_id))
+            return
+        self.db.set_charge(order_id, f"fk:{order_id}")
+        self.db.set_status(order_id, "card_pending")
+        self.say(chat_id,
+                 f"💳 <b>Оплата картой</b>\n\nСумма: {kb.money(order['price'])}\n\n"
+                 f"Нажмите кнопку и оплатите — статус подтянется автоматически.",
                  {"inline_keyboard": [
                      [{"text": "💳 Перейти к оплате", "url": url}],
                      [{"text": "🔄 Проверить оплату",
@@ -511,6 +533,19 @@ class VpnBot:
         if charge == "lava":
             status = pay_mod.lava_status(config.LAVA_SHOP_ID, config.LAVA_SECRET, order_id)
             if status == "success":
+                self.db.set_status(order_id, "awaiting")
+                self.deliver(order_id)
+                self.say(chat_id, "✅ Оплата получена, ключ выдан покупателю.")
+            elif status == "fail":
+                self.db.set_status(order_id, "new")
+                self.say(chat_id, "❌ Платёж отменён.")
+            else:
+                self.say(chat_id, "⏳ Оплата ещё не поступила. Попробуйте позже.")
+            return
+        if charge.startswith("fk:"):
+            status = pay_mod.fk_status(config.FK_API_KEY, config.FK_MERCHANT_ID,
+                                       order_id)
+            if status == "paid":
                 self.db.set_status(order_id, "awaiting")
                 self.deliver(order_id)
                 self.say(chat_id, "✅ Оплата получена, ключ выдан покупателю.")
@@ -1430,6 +1465,8 @@ class VpnBot:
             self.cmd_lava_payment(chat_id, user_id, int(data[5:]))
         elif data.startswith("enot:"):
             self.cmd_enot_payment(chat_id, user_id, int(data[5:]))
+        elif data.startswith("fk:"):
+            self.cmd_fk_payment(chat_id, user_id, int(data[3:]))
         elif data.startswith("checkpay:"):
             self.check_card_payment(chat_id, int(data[9:]))
         elif data == "adm":
@@ -1466,7 +1503,8 @@ class VpnBot:
     def background_tasks(self) -> None:
         now = time.time()
         # проверка карточных платежей
-        if (config.YOOKASSA_SECRET or config.LAVA_SECRET or config.ENOT_API_KEY) \
+        if (config.YOOKASSA_SECRET or config.LAVA_SECRET or config.ENOT_API_KEY
+                or config.FK_API_KEY) \
                 and now - self._last_card_check >= 30:
             self._last_card_check = now
             for order in self.db.card_pending_orders():
@@ -1484,6 +1522,14 @@ class VpnBot:
                         st = pay_mod.lava_status(config.LAVA_SHOP_ID, config.LAVA_SECRET,
                                                  order["id"])
                         if st == "success":
+                            self.db.set_status(order["id"], "awaiting")
+                            self.deliver(order["id"])
+                        elif st == "fail":
+                            self.db.set_status(order["id"], "new")
+                    elif charge.startswith("fk:"):
+                        st = pay_mod.fk_status(config.FK_API_KEY, config.FK_MERCHANT_ID,
+                                               order["id"])
+                        if st == "paid":
                             self.db.set_status(order["id"], "awaiting")
                             self.deliver(order["id"])
                         elif st == "fail":
