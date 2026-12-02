@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Установка линтера
+        run: pip install pyflakes
+      - name: Компиляция
+        run: python -m py_compile bot.py admin.py keys.py sources.py brand.py core/*.py
+      - name: Проверка стиля и дублей
+        run: python -m pyflakes bot.py admin.py keys.py sources.py brand.py core/*.py
+      - name: Самотест
+        run: python -u bot.py --selftest
