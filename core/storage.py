@@ -131,6 +131,25 @@ class Storage:
                 " ORDER BY count DESC").fetchall()
         return [dict(r) for r in rows]
 
+    def referral_stats(self, user_id: int) -> dict:
+        """Сколько приглашено и сколько они всего оплатили (для расчёта бонуса)."""
+        with self.lock:
+            inv = self.db.execute(
+                "SELECT COUNT(*) c FROM users WHERE ref_id = ?", (user_id,)).fetchone()
+            spent = self.db.execute(
+                "SELECT COALESCE(SUM(o.price),0) s FROM orders o"
+                " JOIN users u ON u.id = o.user_id"
+                " WHERE u.ref_id = ? AND o.status = 'paid' AND o.plan_code != 'topup'",
+                (user_id,)).fetchone()
+        return {"invited": int(inv["c"]), "spent_total": int(spent["s"])}
+
+    def active_sub_payloads(self) -> list[str]:
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT payload FROM subs WHERE expires_at > ?",
+                (int(time.time()),)).fetchall()
+        return [r["payload"] for r in rows]
+
     def top_referrers(self, limit: int = 10) -> list[dict]:
         with self.lock:
             rows = self.db.execute(
@@ -191,11 +210,18 @@ class Storage:
                 (comment, f"vless://{uuid}@%"))
             self.db.commit()
 
-    def take_key(self, plan_code: str, order_id: int) -> str | None:
+    def take_key(self, plan_code: str, order_id: int, prefer_host: str = "") -> str | None:
         with self.lock:
-            row = self.db.execute(
-                "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
-                " ORDER BY id LIMIT 1", (plan_code,)).fetchone()
+            row = None
+            if prefer_host:
+                row = self.db.execute(
+                    "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
+                    " AND payload LIKE ? ORDER BY id LIMIT 1",
+                    (plan_code, "%" + prefer_host + "%")).fetchone()
+            if row is None:
+                row = self.db.execute(
+                    "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
+                    " ORDER BY id LIMIT 1", (plan_code,)).fetchone()
             if row is None:
                 return None
             self.db.execute("UPDATE keys_pool SET used = 1, order_id = ? WHERE id = ?",

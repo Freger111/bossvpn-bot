@@ -88,12 +88,15 @@ POLICY = """📄 <b>Политика конфиденциальности</b>
 Данные используются исключительно для предоставления доступа к Сервису, учёта подписок и технической поддержки.
 
 4. <b>Хранение и защита</b>
-Сервис не ведёт журналы посещаемых пользователем ресурсов. Доступ к данным ограничен и используется только для работы Сервиса.
+Сервис не ведёт журналы посещаемых пользователем ресурсов. Доступ к данным ограничен и используется только для работы Сервиса. Данные хранятся, пока активна подписка, и до 12 месяцев после её окончания — для решения спорных ситуаций.
 
-5. <b>Передача данных третьим лицам</b>
-Данные не передаются третьим лицам, за исключением случаев, предусмотренных законом.
+5. <b>Ваши права</b>
+Запросить копию или удаление своих данных можно сообщением в поддержку {support}. Удалим всё, кроме сведений, хранение которых предусмотрено законом.
 
-6. <b>Контакты</b>
+6. <b>Передача данных третьим лицам</b>
+Данные не передаются третьим лицам, за исключением случаев, предусмотренных законом, а также платёжным агрегаторам и серверам подключения — строго для работы Сервиса.
+
+7. <b>Контакты</b>
 По вопросам обработки данных: {support}"""
 
 TERMS = """📄 <b>Пользовательское соглашение</b>
@@ -107,10 +110,10 @@ TERMS = """📄 <b>Пользовательское соглашение</b>
 Доступ предоставляется после оплаты выбранного тарифа. Ключ выдаётся автоматически после подтверждения оплаты.
 
 3. <b>Права и обязанности</b>
-Пользователь обязуется не использовать Сервис для противоправных действий. Запрещается передавать ключи доступа третьим лицам сверх лимита устройств, предусмотренного тарифом.
+Пользователь обязуется не использовать Сервис для противоправных действий, рассылки спама и сетевых атак. Запрещается передавать ключи доступа третьим лицам сверх лимита устройств, предусмотренного тарифом; при нарушении доступ может быть отключён без возврата средств.
 
 4. <b>Оплата и возврат</b>
-Стоимость указана в описании тарифов. Оплата производится через платёжную систему. Возврат возможен в течение 24 часов с момента оплаты, если доступ не был предоставлен.
+Стоимость указана в описании тарифов. Оплата производится через платёжные системы, доступные в боте. Если доступ не был предоставлен по вине Сервиса — возврат полный. Если услуга технически оказана, возврат по обращению в поддержку {support} производится пропорционально неиспользованному сроку.
 
 5. <b>Ограничение ответственности</b>
 Сервис предоставляется «как есть». Администрация не гарантирует бесперебойную работу и не несёт ответственности за действия третьих лиц.
@@ -694,7 +697,15 @@ class VpnBot:
                      f"Баланс списывается автоматически при покупке тарифов.",
                      kb.back("menu", "← Меню"))
             return
-        key = self.db.take_key(order["plan_code"], order_id)
+        _load = self.server_load()
+        _prefer = ""
+        if _load and len(set(_load.values())) > 1:
+            _best = min(_load, key=lambda k: _load[k])
+            _prefer = next(((getattr(config, n, "") or "").split(":")[0]
+                            for n, lbl in (("HY2_SERVER", "Германия"),
+                                           ("HY2_SERVER_FI", "Финляндия"))
+                            if lbl == _best and (getattr(config, n, "") or "")), "")
+        key = self.db.take_key(order["plan_code"], order_id, _prefer)
         if key is None:
             self.say(order["user_id"],
                      "⚠️ Ключи для этого тарифа закончились. Администратор свяжется с вами.")
@@ -733,9 +744,13 @@ class VpnBot:
                  f"Тариф: {order['title']}\n"
                  f"Действует до: <b>{time.strftime('%d.%m.%Y', time.localtime(expires))}</b>\n"
                  f"Трафик: <b>{plan.get('gb', 0)} ГБ</b>\n"
-                 f"Устройств: <b>{plan.get('devices', 1)}</b>\n\n"
-                 f"Ваш ключ (скопируйте полностью):\n"
-                 f"<code>{key}</code>"]
+                 f"Устройств: <b>{plan.get('devices', 1)}</b>"]
+        _key_label = self._server_aliases().get(self._payload_host(key), "")
+        if _key_label:
+            lines.append(f"🖥 Сервер: <b>{_key_label}</b>")
+        lines.extend([
+                 "\nВаш ключ (скопируйте полностью):\n"
+                 f"<code>{key}</code>"])
         sub_url = self.sub_url_for(key)
         if sub_url:
             lines.append(f"\n📲 <b>Подписка</b> — вставьте эту ссылку в Happ "
@@ -749,7 +764,13 @@ class VpnBot:
             for hy2_name, hy2_val in hy2_list:
                 lines.append(f"{hy2_name}:\n<code>{hy2_val}</code>")
         lines.append("\nКак подключить — в разделе «📱 Инструкции».")
-        self.say(order["user_id"], "\n".join(lines), kb.back("help", "📱 Инструкции"))
+        copy_rows = [[{"text": "📋 Скопировать ключ", "type": "copy_text",
+                       "copy_text": {"text": key}}]]
+        if sub_url:
+            copy_rows.append([{"text": "📋 Скопировать ссылку подписки", "type": "copy_text",
+                               "copy_text": {"text": sub_url}}])
+        copy_rows.append([{"text": "📱 Инструкции", "callback_data": "help"}])
+        self.say(order["user_id"], "\n".join(lines), {"inline_keyboard": copy_rows})
 
     # ---------- пробный день ----------
     def cmd_trial(self, chat_id: int, user_id: int) -> None:
@@ -878,6 +899,40 @@ class VpnBot:
                  kb.pay_manual(order_id))
 
     # ---------- подписка ----------
+    def _server_aliases(self) -> dict[str, str]:
+        """Хосты из окружения -> «Германия» / «Финляндия»."""
+        aliases: dict[str, str] = {}
+        for env_name, label in (("HY2_SERVER", "Германия"), ("HY2_SERVER_FI", "Финляндия")):
+            host = (getattr(config, env_name, "") or "").split(":")[0].strip()
+            if host:
+                aliases[host] = label
+        for env_name in ("SUB_UPSTREAM", "SUB_HTTPS", "HY2_SNI", "HY2_SNI_FI"):
+            val = getattr(config, env_name, "") or ""
+            try:
+                host = urllib.parse.urlparse(val if "://" in val else "https://" + val).hostname
+            except ValueError:
+                host = None
+            if host:
+                aliases.setdefault(host, "Финляндия" if "FI" in env_name else "Германия")
+        return aliases
+
+    def _payload_host(self, payload: str) -> str:
+        try:
+            p = payload if "://" in payload else "vless://" + payload
+            return urllib.parse.urlparse(p).hostname or ""
+        except ValueError:
+            return ""
+
+    def server_load(self) -> dict[str, int]:
+        """Активные подписки по серверам: {'Германия': N, 'Финляндия': M}."""
+        aliases = self._server_aliases()
+        counts = {"Германия": 0, "Финляндия": 0}
+        for payload in self.db.active_sub_payloads():
+            label = aliases.get(self._payload_host(payload))
+            if label:
+                counts[label] += 1
+        return counts
+
     def show_sub(self, chat_id: int, user_id: int) -> None:
         sub = self.db.sub(user_id)
         if not sub:
@@ -897,6 +952,13 @@ class VpnBot:
         if balance:
             lines.append(f"🎁 Бонусный баланс: <b>{kb.money(balance)}</b> "
                          f"(спишется при следующей покупке)")
+        load = self.server_load()
+        if load and any(load.values()):
+            _labels = sorted(load, key=lambda k: load[k])
+            if len(_labels) > 1 and load[_labels[1]] > load[_labels[0]]:
+                lines.append(f"⚡ Менее загружен сервер «{_labels[0]}» "
+                             f"({load[_labels[0]]} подписей против {load[_labels[1]]}) — "
+                             f"при продлении ключ может попасть именно на него")
         key_uuid = server_mod.uuid_from_payload(sub["payload"])
         if key_uuid and self.panel:
             try:
@@ -929,12 +991,15 @@ class VpnBot:
             lines.append("\n⚡ <b>Hysteria2</b> (быстрее, UDP) — добавьте отдельными ключами в Happ:")
             for hy2_name, hy2_val in hy2_list:
                 lines.append(f"{hy2_name}:\n<code>{hy2_val}</code>")
-        markup = {"inline_keyboard": [
-            [{"text": "🔄 Обновить подписку", "callback_data": "refresh_sub"}],
-            [{"text": "📷 QR-код подписки", "callback_data": "qr_sub"}],
-            [{"text": "← Меню", "callback_data": "menu"}],
-        ]}
-        self.say(chat_id, "\n".join(lines), markup)
+        rows = [[{"text": "🔄 Обновить подписку", "callback_data": "refresh_sub"}],
+                [{"text": "📷 QR-код подписки", "callback_data": "qr_sub"}],
+                [{"text": "📋 Скопировать ключ", "type": "copy_text",
+                  "copy_text": {"text": sub["payload"]}}]]
+        if sub_url:
+            rows.append([{"text": "📋 Скопировать ссылку подписки", "type": "copy_text",
+                          "copy_text": {"text": sub_url}}])
+        rows.append([{"text": "← Меню", "callback_data": "menu"}])
+        self.say(chat_id, "\n".join(lines), {"inline_keyboard": rows})
 
     def refresh_sub(self, chat_id: int, user_id: int) -> None:
         """Пересинхронизирует подписку с сервером и даёт свежую Happ-ссылку (3 сервера)."""
@@ -1228,11 +1293,18 @@ class VpnBot:
         share = ("https://t.me/share/url?url=" + urllib.parse.quote(link, safe="")
                  + "&text=" + urllib.parse.quote(
                      f"Быстрый VPN от {config.BRAND} — подключение за 2 минуты", safe=""))
+        stats = self.db.referral_stats(user_id)
+        earned = int(stats["spent_total"] * config.REF_PERCENT / 100)
         self.say(chat_id,
                  f"💲 <b>Зарабатывайте вместе с нами!</b>\n\n"
-                 f"Приглашайте друзей — получайте {config.REF_PERCENT}% "
-                 f"от их покупок бонусом.\n\nВаша ссылка:\n<code>{link}</code>",
+                 f"Приглашайте друзей — получайте <b>{config.REF_PERCENT}%</b> "
+                 f"от их покупок бонусом на баланс.\n\n"
+                 f"📊 Приглашено: <b>{stats['invited']}</b>\n"
+                 f"💰 Заработано: <b>{kb.money(earned)}</b>\n\n"
+                 f"Ваша ссылка:\n<code>{link}</code>",
                  {"inline_keyboard": [
+                     [{"text": "📋 Скопировать ссылку", "type": "copy_text",
+                       "copy_text": {"text": link}}],
                      [{"text": "📤 Поделиться", "url": share}],
                      [{"text": "← Меню", "callback_data": "menu"}],
                  ]})
@@ -1863,6 +1935,31 @@ def selftest() -> int:
     _src = open(Path(__file__).resolve().parent / "core" / "config.py",
                 encoding="utf-8").read()
     check("в config.py нет IP серверов", "31.76." not in _src)
+
+    print("7c. Реферал 2.0, копирование, балансировка")
+    db.ensure_user(99, "friend", ref_id=42, source="ref")
+    check("реферал учтён в счётчике", db.referral_stats(42)["invited"] == 1)
+    bot.show_invite(42, 42)
+    check("экран рефералки со статистикой", "Заработано" in t.calls[-1][1]["text"])
+    check("кнопка копирования ссылки",
+          '"copy_text"' in json.dumps(t.calls[-1][1]))
+    db.add_keys("m1", ["vless://k1@10.0.0.1:443?x", "vless://k2@10.0.0.2:443?x"])
+    check("выбор ключа нужного сервера",
+          "10.0.0.2" in (db.take_key("m1", 0, prefer_host="10.0.0.2") or ""))
+    check("фолбэк на свободный ключ",
+          "10.0.0.1" in (db.take_key("m1", 0, prefer_host="10.0.0.2") or ""))
+    _hy2de, _hy2fi = config.HY2_SERVER, config.HY2_SERVER_FI
+    config.HY2_SERVER, config.HY2_SERVER_FI = "10.0.0.1:8447", "10.0.0.2:8447"
+    db.grant(7, 30, "vless://k3@10.0.0.1:443?x")
+    db.grant(8, 30, "vless://k4@10.0.0.1:443?x")
+    db.grant(9, 30, "vless://k5@10.0.0.2:443?x")
+    _load = bot.server_load()
+    check("нагрузка серверов считается",
+          _load.get("Германия") == 2 and _load.get("Финляндия") == 1)
+    config.HY2_SERVER, config.HY2_SERVER_FI = _hy2de, _hy2fi
+    bot.show_sub(42, 42)
+    check("копирование ключа в подписке",
+          '"copy_text"' in json.dumps(t.calls[-1][1]))
     _src = open(Path(__file__).resolve().parent / "core" / "config.py",
                 encoding="utf-8").read()
     check("в config.py нет IP серверов", "31.76." not in _src)
