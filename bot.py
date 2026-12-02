@@ -111,7 +111,7 @@ class Telegram:
         params = {k: v for k, v in params.items() if v is not None}
         url = f"{self.base}/{method}"
         last = None
-        for attempt in range(3):
+        for attempt in range(5):
             try:
                 if files:
                     body, ctype = _multipart(params, files)
@@ -122,10 +122,30 @@ class Telegram:
                         headers={"Content-Type": "application/json"})
                 with urllib.request.urlopen(req, timeout=60) as resp:
                     return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                last = exc
+                if exc.code in (429, 420):
+                    # Telegram просит подождать — читаем retry_after и пробуем снова
+                    try:
+                        info = json.loads(exc.read().decode("utf-8"))
+                        retry_after = int((info.get("parameters") or {}).get("retry_after") or 3)
+                    except Exception:
+                        retry_after = 3
+                    time.sleep(min(retry_after, 60))
+                else:
+                    time.sleep(1 + attempt)
             except (urllib.error.URLError, ssl.SSLError, TimeoutError, ConnectionError) as exc:
                 last = exc
                 time.sleep(1 + attempt)
         raise last if last else RuntimeError("telegram call failed")
+
+
+def _link_port(link: str) -> int:
+    """Порт из vless-ссылки (0 — порт не указан явно)."""
+    try:
+        return int(urllib.parse.urlparse(link).port or 0)
+    except ValueError:
+        return 0
 
 
 # ---------------------------------------------------------------- бот
@@ -171,45 +191,37 @@ class VpnBot:
     def _fresh_key(self, old_key: str) -> str:
         """Заменяет ссылку из пула на актуальную с сервера (верный IP/домен)."""
         panel = self._ensure_panel()
-        uuid = server_mod.uuid_from_payload(old_key)
-        if panel and uuid:
+        uid = server_mod.uuid_from_payload(old_key)
+        if panel and uid:
             try:
-                fresh = panel.fresh_link(uuid)
+                fresh = panel.fresh_link(uid)
                 if fresh:
                     return fresh
             except Exception as exc:
                 print("fresh_key:", exc)
         return old_key
 
-    def hy2_link(self, payload: str) -> str:
-        """Hysteria2-ссылка (Германия) для этого клиента."""
-        uuid = server_mod.uuid_from_payload(payload)
-        if not uuid:
-            return ""
-        return (f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
-                f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2")
-
     def hy2_links(self, payload: str) -> list[tuple[str, str]]:
         """Hysteria2-ссылки на оба сервера (UDP, быстрее VLESS)."""
-        uuid = server_mod.uuid_from_payload(payload)
-        if not uuid:
+        uid = server_mod.uuid_from_payload(payload)
+        if not uid:
             return []
         return [
             ("🇩🇪 Германия HY2",
-             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
+             f"hysteria2://{uid}:{uid}@{config.HY2_SERVER}/"
              f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2"),
             ("🇫🇮 Финляндия HY2",
-             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER_FI}/"
+             f"hysteria2://{uid}:{uid}@{config.HY2_SERVER_FI}/"
              f"?sni={config.HY2_SNI_FI}&insecure=0#🇫🇮 Финляндия HY2"),
         ]
 
     def sub_url_for(self, payload: str) -> str:
         """Прямая https-ссылка подписки (Happ её принимает, в отличие от http)."""
         panel = self._ensure_panel()
-        uuid = server_mod.uuid_from_payload(payload)
-        if panel and uuid:
+        uid = server_mod.uuid_from_payload(payload)
+        if panel and uid:
             try:
-                client = panel.find_by_uuid(uuid)
+                client = panel.find_by_uuid(uid)
                 if client and client.get("subId"):
                     return f"{config.SUB_HTTPS.rstrip('/')}/{client['subId']}"
             except Exception as exc:
@@ -237,14 +249,17 @@ class VpnBot:
 
     def send_banner(self, chat_id: int, caption: str, markup: dict) -> None:
         if config.BANNER.exists():
-            result = self.tg.call("sendPhoto",
-                                  files={"photo": ("banner.png",
-                                                   config.BANNER.read_bytes(),
-                                                   "image/png")},
-                                  chat_id=chat_id, caption=caption[:1000],
-                                  parse_mode="HTML", reply_markup=markup)
-            if result.get("ok"):
-                return
+            try:
+                result = self.tg.call("sendPhoto",
+                                      files={"photo": ("banner.png",
+                                                       config.BANNER.read_bytes(),
+                                                       "image/png")},
+                                      chat_id=chat_id, caption=caption[:1000],
+                                      parse_mode="HTML", reply_markup=markup)
+                if result.get("ok"):
+                    return
+            except Exception as exc:
+                print("send_banner:", exc)
         self.say(chat_id, caption, markup)
 
     # ---------- витрина ----------
@@ -328,7 +343,7 @@ class VpnBot:
         left = self.db.keys_left(plan_code)
         text = (f"🛡 <b>{plan['title']}</b>\n\n"
                 f"📅 {plan['days']} дней · {plan['note']}\n"
-                f"⚡ REALITY · WS · TLS · XHTTP\n"
+                f"⚡ REALITY · WS · TLS · Hysteria2\n"
                 f"🌍 Германия + Финляндия\n\n"
                 f"💳 <b>{kb.money(plan['price'])}</b>   ·   🔑 в наличии: {left}")
         self.say_card(chat_id, plan, text, kb.plan_card(plan_code))
@@ -512,6 +527,9 @@ class VpnBot:
         order = self.db.order(order_id)
         if order and order["user_id"] == user_id and order["status"] == "new":
             self.db.set_status(order_id, "canceled")
+            if order.get("balance_used"):
+                self.db.add_balance(user_id, order["balance_used"])
+                self.say(chat_id, f"🎁 Бонусами возвращено: {kb.money(order['balance_used'])}")
             self.say(chat_id, "Заказ отменён.")
         else:
             self.say(chat_id, "Заказ уже нельзя отменить.")
@@ -524,11 +542,11 @@ class VpnBot:
         panel = self._ensure_panel()
         if not panel:
             return happ, email
-        uuid = server_mod.uuid_from_payload(payload)
-        if not uuid:
+        uid = server_mod.uuid_from_payload(payload)
+        if not uid:
             return happ, email
         try:
-            client = panel.find_by_uuid(uuid)
+            client = panel.find_by_uuid(uid)
             if client:
                 email = client.get("email") or ""
                 fields = {"email": email, "enable": True}   # enable обязательно, иначе отключится
@@ -541,8 +559,8 @@ class VpnBot:
                 if rename_to:
                     new_email = "".join(
                         ch for ch in rename_to if ch.isalnum() or ch in "_@-")[:24] \
-                        or f"client{uuid[:6]}"
-                    taken = any(c["email"] == new_email and c["uuid"] != uuid
+                        or f"client{uid[:6]}"
+                    taken = any(c["email"] == new_email and c["uuid"] != uid
                                 for c in panel.list_clients())
                     if taken:
                         new_email += f"-{uuid[:6]}"
@@ -577,6 +595,16 @@ class VpnBot:
         if key is None:
             self.say(order["user_id"],
                      "⚠️ Ключи для этого тарифа закончились. Администратор свяжется с вами.")
+            for admin in self.admins:
+                try:
+                    self.say(admin,
+                             f"⚠️ <b>Ключи закончились</b>\n\n"
+                             f"Заказ #{order_id} · {order['title']} · "
+                             f"{kb.money(order['price'])}\n"
+                             f"Клиент ждёт выдачи — пополните пул.",
+                             kb.admin_confirm(order_id))
+                except Exception:
+                    pass
             return
         key = self._fresh_key(key)
         self.db.set_status(order_id, "paid")
@@ -802,22 +830,23 @@ class VpnBot:
         if not panel:
             self.say(chat_id, "❌ Панель недоступна (нет подключения).", kb.back("menu", "← Меню"))
             return
-        uuid = server_mod.uuid_from_payload(sub["payload"])
-        if not uuid:
+        uid = server_mod.uuid_from_payload(sub["payload"])
+        if not uid:
             self.say(chat_id, f"❌ Ключ не распознан (uuid не найден в строке).\n"
                               f"Ключ: <code>{sub['payload'][:60]}…</code>",
                      kb.back("menu", "← Меню"))
             return
-        client = panel.find_by_uuid(uuid)
+        client = panel.find_by_uuid(uid)
         if not client:
-            self.say(chat_id, f"❌ Клиент {uuid[:8]}… не найден на сервере.",
+            self.say(chat_id, f"❌ Клиент {uid[:8]}… не найден на сервере.",
                      kb.back("menu", "← Меню"))
             return
         # пересинхронизация (срок/трафик/имя) + https-ссылка подписки
         happ, email = self.sync_server_sub(sub["payload"], sub["expires_at"])
         raw_sub = self.sub_url_for(sub["payload"])
-        lines = [f"🔄 <b>Подписка обновлена</b>\n\n",
-                 f"<b>6 серверов</b>: Германия + Финляндия (REALITY · WS · TLS).\n\n"
+        lines = ["🔄 <b>Подписка обновлена</b>\n\n",
+                 "<b>8 конфигов</b>: Германия + Финляндия "
+                 "(REALITY · WS · TLS · Hysteria2).\n\n"
                  f"В Happ: «+» → «Добавить подписку» → вставь ссылку:\n"
                  f"<code>{raw_sub or happ}</code>"]
         if raw_sub and happ:
@@ -857,8 +886,8 @@ class VpnBot:
             lines = [f"🔑 <b>Ключи</b> (всего {len(pool)})\n"]
             rows = []
             for k in pool[:10]:
-                uuid = server_mod.uuid_from_payload(k["payload"])
-                name = k["comment"] or (uuid[:8] if uuid else "ключ")
+                uid = server_mod.uuid_from_payload(k["payload"])
+                name = k["comment"] or (uid[:8] if uid else "ключ")
                 mark = " · выдан" if k["used"] else ""
                 lines.append(f"#{k['id']} {k['plan_code']} {name}{mark}")
                 rows.append([{"text": f"#{k['id']} {name}", "callback_data": f"key:{k['id']}"}])
@@ -929,11 +958,11 @@ class VpnBot:
             key = next((k for k in self.db.pool() if k["id"] == key_id), None)
             if key is None:
                 return
-            uuid = server_mod.uuid_from_payload(key["payload"])
+            uid = server_mod.uuid_from_payload(key["payload"])
             usage = ""
-            if uuid and self.panel:
+            if uid and self.panel:
                 try:
-                    client = self.panel.find_by_uuid(uuid)
+                    client = self.panel.find_by_uuid(uid)
                     if client:
                         traffic = self.panel.traffic(client.get("email") or "")
                         used = (traffic.get("up") or 0) + (traffic.get("down") or 0)
@@ -968,8 +997,8 @@ class VpnBot:
             return
         # берём только REALITY-ссылки (порт 443) — по одной на клиента
         all_vless = [l for l in links if l.startswith("vless://")]
-        trial = [l for l in all_vless if "trial" in l and ":443" in l]
-        regular = [l for l in all_vless if "trial" not in l and ":443" in l]
+        trial = [l for l in all_vless if "trial" in l and _link_port(l) in (443, 0)]
+        regular = [l for l in all_vless if "trial" not in l and _link_port(l) in (443, 0)]
         cleared = self.db.clear_unused_keys()
         pools: dict[str, list[str]] = {p["code"]: [] for p in config.PLANS}
         codes = list(pools)
@@ -994,12 +1023,12 @@ class VpnBot:
         if key is None:
             self.say(chat_id, "Ключ не найден.")
             return
-        uuid = server_mod.uuid_from_payload(key["payload"])
-        if not uuid or not self.panel:
+        uid = server_mod.uuid_from_payload(key["payload"])
+        if not uid or not self.panel:
             self.say(chat_id, "Панель сервера недоступна — действие невозможно.")
             return
         try:
-            client = self.panel.find_by_uuid(uuid)
+            client = self.panel.find_by_uuid(uid)
             if client is None:
                 self.say(chat_id, "Клиент не найден на сервере.")
                 return
@@ -1066,7 +1095,7 @@ class VpnBot:
         elif act == "invite":
             link = f"https://t.me/{config.BOT_USER}?start=ref_{user_id}"
             self.say(chat_id, f"💲 <b>Зарабатывайте вместе с нами!</b>\n\n"
-                              f"Приглашайте друзей — получайте 10% от их покупок бонусом.\n\n"
+                              f"Приглашайте друзей — получайте {config.REF_PERCENT}% от их покупок бонусом.\n\n"
                               f"Ваша ссылка:\n<code>{link}</code>",
                      kb.back("menu", "← Меню"))
         elif act == "review":
@@ -1216,6 +1245,7 @@ class VpnBot:
                     sent += 1
                 except Exception:
                     pass
+                time.sleep(0.05)  # не давим Telegram лимитами (30 сообщений/сек)
             self.say(chat_id, f"📣 Разослано: <b>{sent}</b> из {len(ids)}.",
                      kb.back("adm", "← Админ"))
             return
@@ -1309,7 +1339,7 @@ class VpnBot:
             self.say(chat_id,
                      f"🎁 <b>Пригласи друга</b>\n\n"
                      f"Пусть подключится по твоей ссылке — друг получает работающий VPN, "
-                     f"а ты получишь 10% от его покупки бонусом.\n\nТвоя ссылка:\n<code>{link}</code>",
+                     f"а ты получишь {config.REF_PERCENT}% от его покупки бонусом.\n\nТвоя ссылка:\n<code>{link}</code>",
                      kb.back("menu", "← Меню"))
         elif data == "trial":
             self.cmd_trial(chat_id, user_id)
@@ -1367,8 +1397,9 @@ class VpnBot:
         elif data.startswith("key:"):
             self.admin_action(chat_id, user_id, data[4:])
         elif data.startswith("ok:"):
-            self.deliver(int(data[3:]))
-            self.say(chat_id, "✅ Ключ выдан покупателю.")
+            if self.is_admin(user_id):
+                self.deliver(int(data[3:]))
+                self.say(chat_id, "✅ Ключ выдан покупателю.")
         elif data.startswith("no:"):
             order_id = int(data[3:])
             order = self.db.order(order_id)
@@ -1378,11 +1409,13 @@ class VpnBot:
             self.say(chat_id, "Отклонено.")
 
         # старое сообщение с кнопкой удаляем — остаётся только новое
-        try:
-            self.tg.call("deleteMessage", chat_id=chat_id,
-                         message_id=query["message"]["message_id"])
-        except Exception:
-            pass
+        # (админские карточки не трогаем: сохраняется история подтверждений)
+        if not self.is_admin(user_id):
+            try:
+                self.tg.call("deleteMessage", chat_id=chat_id,
+                             message_id=query["message"]["message_id"])
+            except Exception:
+                pass
 
     def background_tasks(self) -> None:
         now = time.time()
@@ -1452,11 +1485,15 @@ class VpnBot:
                 result = self.tg.call("getUpdates", offset=self.offset, timeout=25,
                                       allowed_updates=["message", "callback_query"])
                 for update in result.get("result", []):
+                    try:
+                        if "message" in update:
+                            self.on_message(update["message"])
+                        elif "callback_query" in update:
+                            self.on_callback(update["callback_query"])
+                    except Exception as exc:
+                        # ошибка одного обновления не должна терять остальные
+                        print("ошибка обработки обновления:", exc)
                     self.offset = update["update_id"] + 1
-                    if "message" in update:
-                        self.on_message(update["message"])
-                    elif "callback_query" in update:
-                        self.on_callback(update["callback_query"])
                 self.background_tasks()
             except Exception as exc:
                 print("ошибка опроса:", exc)
