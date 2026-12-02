@@ -849,7 +849,17 @@ class VpnBot:
                 key, expires, rename_to=user.get("username") or f"client{user_id}",
                 comment=f"Промокод {promo['code']}", total_gb=plan.get("gb", 0),
                 limit_ip=plan.get("devices", 0))
-            lines = [f"✅ <b>Промокод активирован!</b>\n\n"
+            gift_from = ""
+            note = promo.get("note") or ""
+            if note.startswith("from:"):
+                try:
+                    sender = self.db.user(int(note[5:]))
+                    gift_from = f"@{sender['username']}" if sender.get("username") else "друга"
+                except Exception:
+                    gift_from = ""
+            head = (f"🎁 <b>Подарок от {gift_from}!</b>" if gift_from
+                    else "✅ <b>Промокод активирован!</b>")
+            lines = [f"{head}\n\n"
                      f"Тариф: {plan['title']}\n"
                      f"Действует до: {time.strftime('%d.%m.%Y', time.localtime(expires))}\n\n"
                      f"Ключ:\n<code>{key}</code>"]
@@ -877,7 +887,7 @@ class VpnBot:
             return
         code = "GIFT" + "".join(__import__("random").choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
                                 for _ in range(6))
-        self.db.create_promo(code, "plan", plan_code, uses=1)
+        self.db.create_promo(code, "plan", plan_code, uses=1, note=f"from:{user_id}")
         self.say(chat_id,
                  f"🎁 <b>Подарок создан</b>\n\n"
                  f"Тариф: {plan['title']} ({kb.money(plan['price'])})\n"
@@ -1960,6 +1970,14 @@ def selftest() -> int:
     bot.show_sub(42, 42)
     check("копирование ключа в подписке",
           '"copy_text"' in json.dumps(t.calls[-1][1]))
+
+    print("7d. Подарок от друга")
+    check("пробник включён по умолчанию", config.TRIAL_DAYS >= 1)
+    db.add_keys("m1", ["vless://gift-key-1"])
+    db.create_promo("GIFTTEST", "plan", "m1", uses=1, note="from:99")
+    bot.activate_promo(43, 43, "GIFTTEST")
+    check("подарок атрибутирован", "Подарок" in t.calls[-1][1]["text"])
+    check("подписка по подарку выдана", db.sub(43).get("payload") == "vless://gift-key-1")
     _src = open(Path(__file__).resolve().parent / "core" / "config.py",
                 encoding="utf-8").read()
     check("в config.py нет IP серверов", "31.76." not in _src)

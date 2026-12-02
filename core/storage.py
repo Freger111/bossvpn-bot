@@ -75,6 +75,8 @@ class Storage:
         with self.lock:
             self.db.executescript(SCHEMA)
             cols = {r["name"] for r in self.db.execute("PRAGMA table_info(orders)")}
+            if "note" not in {r["name"] for r in self.db.execute("PRAGMA table_info(promo)")}:
+                self.db.execute("ALTER TABLE promo ADD COLUMN note TEXT NOT NULL DEFAULT ''")
             if "balance_used" not in cols:
                 self.db.execute(
                     "ALTER TABLE orders ADD COLUMN balance_used INTEGER NOT NULL DEFAULT 0")
@@ -391,13 +393,14 @@ class Storage:
             self.db.commit()
 
     # ---------- промокоды / подарки ----------
-    def create_promo(self, code: str, kind: str, value: str, uses: int = 1) -> bool:
+    def create_promo(self, code: str, kind: str, value: str, uses: int = 1,
+                     note: str = "") -> bool:
         with self.lock:
             try:
                 self.db.execute(
-                    "INSERT INTO promo(code, kind, value, uses_left, created_at)"
-                    " VALUES(?,?,?,?,?)",
-                    (code.upper(), kind, value, uses, int(time.time())))
+                    "INSERT INTO promo(code, kind, value, uses_left, created_at, note)"
+                    " VALUES(?,?,?,?,?,?)",
+                    (code.upper(), kind, value, uses, int(time.time()), note))
                 self.db.commit()
                 return True
             except sqlite3.IntegrityError:
