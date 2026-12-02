@@ -124,6 +124,8 @@ TERMS = """📄 <b>Пользовательское соглашение</b>
 7. <b>Контакты</b>
 Поддержка: {support}"""
 
+PDF_HELP = Path(__file__).resolve().parent / "docs" / "instruction.pdf"
+
 CONTACTS = """💬 <b>Контакты поддержки</b>
 
 Поддержка: {support}
@@ -306,6 +308,27 @@ class VpnBot:
             except Exception:
                 pass
         self.say(chat_id, caption, markup)
+
+    def say_document(self, chat_id: int, path: Path, caption: str, markup: dict) -> None:
+        if path.exists():
+            try:
+                result = self.tg.call(
+                    "sendDocument",
+                    files={"document": (path.name, path.read_bytes(), "application/pdf")},
+                    chat_id=chat_id, caption=caption[:1000], parse_mode="HTML",
+                    reply_markup=markup)
+                if result.get("ok"):
+                    return
+            except Exception:
+                pass
+        self.say(chat_id, caption, markup)
+
+    def send_help_pdf(self, chat_id: int) -> None:
+        self.say_document(chat_id, PDF_HELP,
+                          f"📄 <b>PDF-инструкция {config.BRAND}</b>\n\n"
+                          f"Подключение за 2 минуты: установка Happ, добавление подписки, "
+                          f"решение частых проблем.",
+                          kb.back("help", "← Инструкции"))
 
     def send_banner(self, chat_id: int, caption: str, markup: dict) -> None:
         if config.BANNER.exists():
@@ -1525,7 +1548,13 @@ class VpnBot:
         elif data == "my":
             self.show_sub(chat_id, user_id)
         elif data == "help":
-            self.say(chat_id, kb.HELP.format(brand=config.BRAND))
+            self.say(chat_id, kb.HELP.format(brand=config.BRAND),
+                     {"inline_keyboard": [
+                         [{"text": "📄 Скачать PDF-инструкцию", "callback_data": "help_pdf"}],
+                         [{"text": "← Меню", "callback_data": "menu"}],
+                     ]})
+        elif data == "help_pdf":
+            self.send_help_pdf(chat_id)
         elif data == "support":
             self.show_support(chat_id)
         elif data == "support_form":
@@ -1978,6 +2007,17 @@ def selftest() -> int:
     bot.activate_promo(43, 43, "GIFTTEST")
     check("подарок атрибутирован", "Подарок" in t.calls[-1][1]["text"])
     check("подписка по подарку выдана", db.sub(43).get("payload") == "vless://gift-key-1")
+
+    print("7e. PDF-инструкция")
+    check("PDF собран в репозитории",
+          PDF_HELP.exists() and PDF_HELP.stat().st_size > 5000)
+    bot.send_help_pdf(42)
+    check("PDF отправляется документом", t.calls[-1][0] == "sendDocument")
+    bot.on_callback({"id": "q2", "data": "help", "from": {"id": 42},
+                     "message": {"chat": {"id": 42}, "message_id": 9}})
+    check("кнопка PDF в инструкциях",
+          any(c[0] == "sendMessage" and "help_pdf" in json.dumps(c[1])
+              for c in t.calls))
     _src = open(Path(__file__).resolve().parent / "core" / "config.py",
                 encoding="utf-8").read()
     check("в config.py нет IP серверов", "31.76." not in _src)
