@@ -33,6 +33,8 @@ def _call(shop_id: str, secret: str, method: str, path: str,
             return json.loads(detail)
         except Exception:
             return {"error": detail[:300]}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {"error": f"сеть недоступна: {exc}"}
 
 
 def create_payment(shop_id: str, secret: str, amount_rub: int, description: str,
@@ -80,6 +82,8 @@ def _lava_post(secret: str, path: str, data: dict) -> dict:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         return {"error": exc.read().decode("utf-8", "replace")[:300]}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {"error": f"сеть недоступна: {exc}"}
 
 
 def lava_create_invoice(shop_id: str, secret: str, amount_rub: int, order_id: int) -> str:
@@ -113,7 +117,9 @@ def enot_create_invoice(api_key: str, shop_id: str, amount_rub: int, order_id: i
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
+    except urllib.error.HTTPError:
+        return ""
+    except (urllib.error.URLError, TimeoutError, OSError):
         return ""
     return ((data.get("data") or {}).get("url")) or ""
 
@@ -130,3 +136,28 @@ def enot_status(api_key: str, shop_id: str, invoice_id: str) -> str:
     except Exception:
         return "unknown"
     return ((data.get("data") or {}).get("status")) or "unknown"
+
+# ---------------------------------------------------------------- FreeKassa
+def fk_create_link(merchant_id: str, secret_word: str, amount_rub: int,
+                   order_id: int, user_id: int = 0) -> str:
+    """Ссылка на оплату FreeKassa.
+
+    Подпись формы: MD5(магазин:сумма:слово1:валюта:заказ) — по документации FK.
+    us_login=Telegram ID вернётся в оповещении, чтобы понять, кто оплатил.
+    """
+    amount = f"{amount_rub:.2f}"
+    sign = hashlib.md5(
+        f"{merchant_id}:{amount}:{secret_word}:RUB:{order_id}".encode()).hexdigest()
+    params = {"m": merchant_id, "oa": amount, "o": order_id, "s": sign,
+              "currency": "RUB", "lang": "ru"}
+    if user_id:
+        params["us_login"] = user_id
+    return "https://pay.freekassa.ru/?" + urllib.parse.urlencode(params)
+
+
+def fk_verify_notification(merchant_id: str, secret_word2: str, amount: str,
+                           order_id: str, sign: str) -> bool:
+    """Проверка подписи оповещения FK: MD5(магазин:сумма:слово2:заказ)."""
+    expected = hashlib.md5(
+        f"{merchant_id}:{amount}:{secret_word2}:{order_id}".encode()).hexdigest()
+    return sign == expected

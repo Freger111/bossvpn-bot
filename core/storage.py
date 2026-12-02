@@ -301,10 +301,32 @@ class Storage:
                 (now, deadline)).fetchall()
         return [dict(r) for r in rows]
 
+    def expired_subs(self, days: int) -> list[dict]:
+        """Подписки, истёкшие не позже days дней назад."""
+        now = int(time.time())
+        since = now - days * 86400
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT * FROM subs WHERE expires_at <= ? AND expires_at >= ?",
+                (now, since)).fetchall()
+        return [dict(r) for r in rows]
+
     def user(self, user_id: int) -> dict:
         with self.lock:
             row = self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return dict(row) if row else {}
+
+    def stats_since(self, ts: int) -> dict:
+        """Продажи и новые пользователи с момента ts (для ежедневного отчёта)."""
+        with self.lock:
+            paid = self.db.execute(
+                "SELECT COUNT(*) c, COALESCE(SUM(price),0) s FROM orders"
+                " WHERE status = 'paid' AND plan_code != 'topup' AND created_at >= ?",
+                (ts,)).fetchone()
+            users = self.db.execute(
+                "SELECT COUNT(*) c FROM users WHERE created_at >= ?", (ts,)).fetchone()
+        return {"paid_orders": int(paid["c"]), "revenue": int(paid["s"]),
+                "new_users": int(users["c"])}
 
     def setting(self, key: str, default: str = "") -> str:
         with self.lock:

@@ -21,6 +21,22 @@ from core import server as server_mod  # noqa: E402
 from core import subproxy  # noqa: E402
 from core.storage import Storage  # noqa: E402
 
+LOG_FILE = config.DATA / "bot.log"
+
+
+def log(*args) -> None:
+    """Пишет и в консоль, и в файл data/bot.log (файл обрезается на 2 МБ)."""
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(a) for a in args)
+    print(line)
+    try:
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 2_000_000:
+            LOG_FILE.write_text("", encoding="utf-8")
+        with LOG_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:
+        pass
+
+
 POLICY = """📄 <b>Политика конфиденциальности</b>
 
 Дата вступления в силу: <b>29 ноября 2026 г.</b>
@@ -164,12 +180,15 @@ class VpnBot:
         self.panel = None
         self._last_card_check = 0.0
         self._last_remind = 0.0
+        self._consec_errors = 0
+        self._last_poll_alert = 0.0
+        self._last_report_day = ""
         if config.PANEL_URL:
             try:
                 self.panel = server_mod.Panel(config.PANEL_URL, config.PANEL_USER,
                                               config.PANEL_PASS)
             except Exception as exc:
-                print("панель недоступна:", exc, "| URL:", config.PANEL_URL)
+                log("панель недоступна:", exc, "| URL:", config.PANEL_URL)
 
     def is_admin(self, user_id: int) -> bool:
         return user_id in self.admins
@@ -185,7 +204,7 @@ class VpnBot:
                                           config.PANEL_PASS)
         except Exception as exc:
             self.panel = None
-            print("повторное подключение к панели не удалось:", exc)
+            log("повторное подключение к панели не удалось:", exc)
         return self.panel
 
     def _fresh_key(self, old_key: str) -> str:
@@ -198,7 +217,7 @@ class VpnBot:
                 if fresh:
                     return fresh
             except Exception as exc:
-                print("fresh_key:", exc)
+                log("fresh_key:", exc)
         return old_key
 
     def hy2_links(self, payload: str) -> list[tuple[str, str]]:
@@ -225,7 +244,7 @@ class VpnBot:
                 if client and client.get("subId"):
                     return f"{config.SUB_HTTPS.rstrip('/')}/{client['subId']}"
             except Exception as exc:
-                print("sub_url:", exc)
+                log("sub_url:", exc)
         return ""
 
     # ---------- отправка ----------
@@ -259,7 +278,7 @@ class VpnBot:
                 if result.get("ok"):
                     return
             except Exception as exc:
-                print("send_banner:", exc)
+                log("send_banner:", exc)
         self.say(chat_id, caption, markup)
 
     # ---------- витрина ----------
@@ -294,7 +313,7 @@ class VpnBot:
             if result.get("ok"):
                 return
         except Exception as exc:
-            print("say_qr:", exc)
+            log("say_qr:", exc)
         self.say(chat_id, caption + f"\n\n<code>{data}</code>", markup)
 
     def cmd_qr(self, chat_id: int, user_id: int) -> None:
@@ -333,7 +352,7 @@ class VpnBot:
             if result.get("ok"):
                 return
         except Exception as exc:
-            print("say_card:", exc)
+            log("say_card:", exc)
         self.say_photo(chat_id, config.plan_image(plan["code"]), caption, markup)
 
     def show_plan(self, chat_id: int, plan_code: str) -> None:
@@ -387,6 +406,12 @@ class VpnBot:
             markup["inline_keyboard"].insert(0, [
                 {"text": "💳 Оплатить картой",
                  "callback_data": f"enot:{order_id}"}])
+        if config.FK_MERCHANT_ID and config.FK_SECRET1:
+            fk_url = pay_mod.fk_create_link(config.FK_MERCHANT_ID, config.FK_SECRET1,
+                                            price, order_id, user_id)
+            if fk_url:
+                markup["inline_keyboard"].insert(0, [
+                    {"text": "💳 Оплатить картой (FreeKassa)", "url": fk_url}])
         self.say(chat_id, text, markup)
 
     def cmd_enot_payment(self, chat_id: int, user_id: int, order_id: int) -> None:
@@ -577,7 +602,7 @@ class VpnBot:
                     panel.update(client.get("email") or "", fields)
                 happ = panel.happ_link(client["id"])
         except Exception as exc:
-            print("sync_server_sub:", exc)
+            log("sync_server_sub:", exc)
         return happ, email
 
     def deliver(self, order_id: int) -> None:
@@ -1109,11 +1134,7 @@ class VpnBot:
             self.say(chat_id, "🎁 <b>Отправить VPN в подарок</b>\n\n"
                               "Выберите тариф — бот создаст подарочный код:", kb.gift_plans())
         elif act == "invite":
-            link = f"https://t.me/{config.BOT_USER}?start=ref_{user_id}"
-            self.say(chat_id, f"💲 <b>Зарабатывайте вместе с нами!</b>\n\n"
-                              f"Приглашайте друзей — получайте {config.REF_PERCENT}% от их покупок бонусом.\n\n"
-                              f"Ваша ссылка:\n<code>{link}</code>",
-                     kb.back("menu", "← Меню"))
+            self.show_invite(chat_id, user_id)
         elif act == "review":
             self.say(chat_id, "⭐ <b>Спасибо, что вы с нами!</b>\n\n"
                               "Оставьте отзыв в поддержке — им мы поделимся с новыми клиентами.",
@@ -1126,6 +1147,20 @@ class VpnBot:
             self.say(chat_id, "ℹ️ <b>О сервисе</b>", kb.about_menu())
         elif act == "topup":
             self.say(chat_id, "💰 <b>Пополнить баланс</b>\n\nВыберите сумму:", kb.topup_menu())
+
+    def show_invite(self, chat_id: int, user_id: int) -> None:
+        link = f"https://t.me/{config.BOT_USER}?start=ref_{user_id}"
+        share = ("https://t.me/share/url?url=" + urllib.parse.quote(link, safe="")
+                 + "&text=" + urllib.parse.quote(
+                     f"Быстрый VPN от {config.BRAND} — подключение за 2 минуты", safe=""))
+        self.say(chat_id,
+                 f"💲 <b>Зарабатывайте вместе с нами!</b>\n\n"
+                 f"Приглашайте друзей — получайте {config.REF_PERCENT}% "
+                 f"от их покупок бонусом.\n\nВаша ссылка:\n<code>{link}</code>",
+                 {"inline_keyboard": [
+                     [{"text": "📤 Поделиться", "url": share}],
+                     [{"text": "← Меню", "callback_data": "menu"}],
+                 ]})
 
     def show_support(self, chat_id: int) -> None:
         markup = {"inline_keyboard": [
@@ -1351,12 +1386,7 @@ class VpnBot:
             self.say(chat_id, CONTACTS.format(support=config.SUPPORT),
                      kb.back("about", "← О сервисе"))
         elif data == "invite":
-            link = f"https://t.me/{config.BOT_USER}?start=ref_{user_id}"
-            self.say(chat_id,
-                     f"🎁 <b>Пригласи друга</b>\n\n"
-                     f"Пусть подключится по твоей ссылке — друг получает работающий VPN, "
-                     f"а ты получишь {config.REF_PERCENT}% от его покупки бонусом.\n\nТвоя ссылка:\n<code>{link}</code>",
-                     kb.back("menu", "← Меню"))
+            self.show_invite(chat_id, user_id)
         elif data == "trial":
             self.cmd_trial(chat_id, user_id)
         elif data == "promo":
@@ -1469,11 +1499,38 @@ class VpnBot:
                         elif status == "canceled":
                             self.db.set_status(order["id"], "new")
                 except Exception as exc:
-                    print("card check:", exc)
+                    log("card check:", exc)
         # напоминания об окончании подписки
         if now - self._last_remind >= 3600:
             self._last_remind = now
             self.send_reminders()
+        # ежедневный отчёт админам
+        today = time.strftime("%Y-%m-%d")
+        if self._last_report_day != today:
+            self._last_report_day = today
+            self.send_daily_report()
+
+    def send_daily_report(self) -> None:
+        """Ежедневный отчёт админам: продажи за вчерашний день и источники."""
+        if not self.admins:
+            return
+        midnight = int(time.mktime(time.strptime(
+            time.strftime("%Y-%m-%d"), "%Y-%m-%d")))
+        s_rep = self.db.stats_since(midnight - 86400)
+        src = self.db.stats_by_source()
+        src_lines = "\n".join(
+            f"· {r['source'] or 'прямой'}: {r['count']}" for r in src[:5]) or "· нет данных"
+        text = (f"📊 <b>Отчёт за "
+                f"{time.strftime('%d.%m', time.localtime(midnight - 86400))}</b>\n\n"
+                f"Новых пользователей: <b>{s_rep['new_users']}</b>\n"
+                f"Продаж: <b>{s_rep['paid_orders']}</b>\n"
+                f"Выручка: <b>{kb.money(s_rep['revenue'])}</b>\n\n"
+                f"Источники (всего):\n{src_lines}")
+        for admin in self.admins:
+            try:
+                self.say(admin, text)
+            except Exception as exc:
+                log("daily report:", exc)
 
     def send_reminders(self) -> None:
         today = time.strftime("%Y-%m-%d")
@@ -1488,14 +1545,27 @@ class VpnBot:
                          kb.back("plans", "🛡 Продлить"))
                 self.db.set_reminded(sub["user_id"], today)
             except Exception as exc:
-                print("reminder:", exc)
+                log("reminder:", exc)
+        # возврат тех, у кого подписка уже истекла
+        for sub in self.db.expired_subs(config.REMIND_EXPIRED_DAYS):
+            if sub.get("reminded_day") == today:
+                continue
+            days_ago = max(1, (int(time.time()) - sub["expires_at"]) // 86400)
+            try:
+                self.say(sub["user_id"],
+                         f"😔 Подписка закончилась <b>{days_ago} дн. назад</b>.\n"
+                         f"Продлите тариф — ключ и настройки сохранятся.",
+                         kb.back("plans", "🛡 Продлить"))
+                self.db.set_reminded(sub["user_id"], today)
+            except Exception as exc:
+                log("expired reminder:", exc)
 
     def poll(self) -> None:
         # вернуть кнопку «Меню» к стандартному виду (Mini App отключён)
         try:
             self.tg.call("setChatMenuButton", menu_button={"type": "default"})
         except Exception as exc:
-            print("menu button:", exc)
+            log("menu button:", exc)
         while True:
             try:
                 result = self.tg.call("getUpdates", offset=self.offset, timeout=25,
@@ -1508,12 +1578,25 @@ class VpnBot:
                             self.on_callback(update["callback_query"])
                     except Exception as exc:
                         # ошибка одного обновления не должна терять остальные
-                        print("ошибка обработки обновления:", exc)
+                        log("ошибка обработки обновления:", exc)
                     self.offset = update["update_id"] + 1
                 self.background_tasks()
             except Exception as exc:
-                print("ошибка опроса:", exc)
+                log("ошибка опроса:", exc)
+                self._consec_errors += 1
+                now_ts = time.time()
+                if self._consec_errors >= 3 and now_ts - self._last_poll_alert > 3600:
+                    self._last_poll_alert = now_ts
+                    for admin in self.admins:
+                        try:
+                            self.say(admin, f"🚨 Бот сообщает о проблеме: "
+                                            f"{self._consec_errors} ошибок подряд "
+                                            f"({exc}). Проверьте хостинг.")
+                        except Exception:
+                            pass
                 time.sleep(5)
+            else:
+                self._consec_errors = 0
 
 
 # ---------------------------------------------------------------- selftest
@@ -1536,7 +1619,7 @@ def selftest() -> int:
 
     def check(name: str, cond: bool) -> None:
         nonlocal ok
-        print(("  ✓ " if cond else "  ✗ ") + name)
+        log(("  ✓ " if cond else "  ✗ ") + name)
         ok = ok and cond
 
     tmp = Path(tempfile.mkdtemp()) / "test.db"
@@ -1544,22 +1627,22 @@ def selftest() -> int:
     t = FakeTransport()
     bot = VpnBot(Telegram("test", transport=t), db, {1})
 
-    print("1. Приветствие")
+    log("1. Приветствие")
     bot.welcome(42, 42, "user42")
     check("баннер/приветствие отправлено", t.count("sendPhoto") >= 1 or t.count("sendMessage") >= 1)
 
-    print("2. Тарифы")
+    log("2. Тарифы")
     bot.show_plans(42)
     check("тарифы меню", t.count("sendMessage") >= 1)
     bot.show_plan(42, "m1")
     check("карточка с фото", t.count("sendPhoto") >= 1)
 
-    print("3. Покупка")
+    log("3. Покупка")
     bot.start_purchase(42, 42, "m1")
     check("создан заказ #1", db.recent_orders(1)[0]["id"] == 1)
     check("показаны реквизиты", "СБП" in t.calls[-1][1]["text"])
 
-    print("4. Оплата и выдача")
+    log("4. Оплата и выдача")
     db.add_keys("m1", ["vless://test-key-1"])
     bot.mark_paid(42, 42, 1)
     check("заявка ушла админу", db.order(1)["status"] == "awaiting")
@@ -1568,16 +1651,43 @@ def selftest() -> int:
     check("подписка создана", db.sub(42).get("payload") == "vless://test-key-1")
     check("ключ потрачен", db.keys_left("m1") == 0)
 
-    print("5. Подписка")
+    log("5. Подписка")
     bot.show_sub(42, 42)
     check("ключ в подписке", "vless://test-key-1" in t.calls[-1][1]["text"])
 
-    print("6. Статистика")
+    log("6. Статистика")
     stats = db.stats()
     check("выручка посчитана", stats["revenue"] == config.PLANS[0]["price"]
           and stats["paid_orders"] == 1)
 
-    print("\nИтог:", "всё работает" if ok else "есть ошибки")
+    print("7. Промокоды")
+    db.create_promo("TEST10", "balance", "50", uses=1)
+    check("первая активация списывает 1", db.use_promo("TEST10") == 1)
+    check("повторная блокируется", db.use_promo("TEST10") == 0)
+    check("исчерпанный промокод удалён", db.get_promo("TEST10") == {})
+    db.create_promo("TEST5X", "balance", "10", uses=3)
+    for _ in range(3):
+        db.use_promo("TEST5X")
+    check("многоразовый исчерпан", db.get_promo("TEST5X") == {})
+    check("исчерпанный не уходит в минус", db.use_promo("TEST5X") == 0)
+
+    print("8. Оплата бонусами целиком")
+    db.add_keys("m1", ["vless://bonus-key-1"])
+    db.add_balance(42, config.PLANS[0]["price"])
+    bot.start_purchase(42, 42, "m1")
+    check("заказ оплачен бонусами", any(o["plan_code"] == "m1" and o["balance_used"] > 0
+                                        for o in db.recent_orders(5)))
+    check("подписка выдана мгновенно", db.sub(42).get("payload") == "vless://bonus-key-1")
+
+    print("9. Выручка и подписки")
+    topup_id = db.create_order(42, {"code": "topup", "title": "Пополнение",
+                                    "price": 500, "days": 0}, price=500)
+    db.set_status(topup_id, "paid")
+    st = db.stats()
+    check("топап не попадает в выручку", st["revenue"] == config.PLANS[0]["price"])
+    check("истёкшие подписки выбираются", isinstance(db.expired_subs(7), list))
+
+    log("\nИтог:", "всё работает" if ok else "есть ошибки")
     return 0 if ok else 1
 
 
@@ -1586,11 +1696,11 @@ def main() -> int:
         code = selftest()
         os._exit(code)
     if not config.BOT_TOKEN:
-        print("Нет BOT_TOKEN. Заполните .env или запустите: python bot.py --selftest")
+        log("Нет BOT_TOKEN. Заполните .env или запустите: python bot.py --selftest")
         return 1
     bot = VpnBot(Telegram(config.BOT_TOKEN), Storage(config.DB_PATH), config.ADMINS)
     subproxy.start()
-    print(f"{config.BRAND} запущен. Ctrl+C — остановить.")
+    log(f"{config.BRAND} запущен. Ctrl+C — остановить.")
     bot.poll()
     return 0
 
