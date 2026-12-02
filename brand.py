@@ -8,9 +8,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 OUT = Path("vpn_brand")
 OUT.mkdir(exist_ok=True)
 
-BLACK = (8, 10, 16)
-CYAN = (58, 215, 255)
-LIME = (200, 255, 61)
+BLACK = (7, 9, 15)
+CYAN = (59, 130, 246)    # основной синий
+LIME = (147, 197, 253)   # светлый голубой для контрастных точек
 WHITE = (245, 247, 252)
 GREY = (140, 148, 175)
 NAME = "БОСС"
@@ -45,8 +45,8 @@ def bg(w: int, h: int, top=(8, 10, 18), bottom=(16, 34, 58)) -> Image.Image:
                fill=tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse([w * 0.5, -h * 0.5, w * 1.4, h * 0.9], fill=(30, 150, 200, 170))
-    gd.ellipse([-w * 0.3, h * 0.4, w * 0.6, h * 1.5], fill=(90, 60, 210, 140))
+    gd.ellipse([w * 0.5, -h * 0.5, w * 1.4, h * 0.9], fill=(20, 110, 220, 170))
+    gd.ellipse([-w * 0.3, h * 0.4, w * 0.6, h * 1.5], fill=(10, 40, 130, 140))
     glow = glow.filter(ImageFilter.GaussianBlur(int(w * 0.08)))
     return Image.alpha_composite(img.convert("RGBA"), glow)
 
@@ -64,7 +64,7 @@ def shield(d: ImageDraw.ImageDraw, cx: int, cy: int, r: int, color=CYAN) -> None
 
 
 def avatar(size: int = 512) -> Image.Image:
-    img = bg(size, size, (7, 9, 15), (14, 40, 66))
+    img = bg(size, size, (7, 9, 15), (12, 36, 70))
     d = ImageDraw.Draw(img)
     shield(d, size // 2, size // 2 + 10, int(size * 0.30))
     mask = Image.new("L", (size, size), 0)
@@ -75,7 +75,7 @@ def avatar(size: int = 512) -> Image.Image:
 
 
 def banner(w: int = 1280, h: int = 640) -> Image.Image:
-    img = bg(w, h, (7, 9, 15), (16, 44, 72))
+    img = bg(w, h, (7, 9, 15), (12, 34, 66))
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, w, 8], fill=CYAN)
     left = int(w * 0.06)
@@ -94,7 +94,7 @@ def banner(w: int = 1280, h: int = 640) -> Image.Image:
 
 
 def promo(size: int = 1080) -> Image.Image:
-    img = bg(size, size, (7, 9, 15), (14, 40, 66))
+    img = bg(size, size, (7, 9, 15), (12, 36, 70))
     d = ImageDraw.Draw(img)
     d.text((70, 120), NAME, font=font(120), fill=WHITE)
     d.text((72, 270), "быстрый VPN", font=font(64, bold=False), fill=CYAN)
@@ -151,8 +151,9 @@ def plan_card(title: str, days: str, gb: str, price: str, accent=(58, 215, 255),
     # цветная кнопка с ценой
     py = y + 6
     d.rounded_rectangle([70, py, size - 70, py + 180], radius=44, fill=accent)
-    d.text((120, py + 30), price, font=font(84), fill=(8, 10, 16))
-    d.text((120, py + 126), "за период", font=font(36, bold=False), fill=(8, 10, 16))
+    txt = (8, 10, 16) if sum(accent) / 3 > 140 else WHITE
+    d.text((120, py + 30), price, font=font(84), fill=txt)
+    d.text((120, py + 126), "за период", font=font(36, bold=False), fill=txt)
 
     return img.convert("RGB")
 
