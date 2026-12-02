@@ -1812,6 +1812,12 @@ def selftest() -> int:
     code2, amount2 = bot.renewal_offer(42, int(time.time()) + 86400 * 3)
     check("скидка не дублируется", code2 == code and amount2 == amount)
     check("промокод одноразовый", db.get_promo(code).get("uses_left") == 1)
+    _src = open(Path(__file__).resolve().parent / "core" / "config.py",
+                encoding="utf-8").read()
+    check("в config.py нет IP серверов", "31.76." not in _src)
+    _src = open(Path(__file__).resolve().parent / "core" / "config.py",
+                encoding="utf-8").read()
+    check("в config.py нет IP серверов", "31.76." not in _src)
 
     print("8. Оплата бонусами целиком")
     db.add_keys("m1", ["vless://bonus-key-1"])
@@ -1859,6 +1865,16 @@ def main() -> int:
     if not config.BOT_TOKEN:
         log("Нет BOT_TOKEN. Заполните .env или запустите: python bot.py --selftest")
         return 1
+    for _name in ("SUB_UPSTREAM", "SUB_HTTPS", "HY2_SERVER", "HY2_SNI",
+                  "HY2_SERVER_FI", "HY2_SNI_FI"):
+        if not getattr(config, _name, ""):
+            log(f"⚠️ {_name} не задан в окружении — ссылки подписки не будут работать. "
+                f"Добавьте переменную в настройки бота.")
+    for _name in ("SUB_UPSTREAM", "SUB_HTTPS", "HY2_SERVER", "HY2_SNI",
+                  "HY2_SERVER_FI", "HY2_SNI_FI"):
+        if not getattr(config, _name, ""):
+            log(f"⚠️ {_name} не задан в окружении — ссылки подписки не будут работать. "
+                f"Добавьте переменную в настройки бота.")
     bot = VpnBot(Telegram(config.BOT_TOKEN), Storage(config.DB_PATH), config.ADMINS)
     subproxy.start()
     log(f"{config.BRAND} запущен. Ctrl+C — остановить.")

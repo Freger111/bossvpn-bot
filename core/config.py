@@ -46,15 +46,14 @@ PANEL_PASS = os.environ.get("PANEL_PASS", "")
 
 # Подписки: Happ принимает только https, поэтому отдаём https-адрес
 SUB_PORT = int(os.environ.get("SUB_PORT", os.environ.get("PORT", "0")) or 0)
-SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://31.76.225.32/u4r1ak8wekd7wyrv")
-SUB_HTTPS = os.environ.get("SUB_HTTPS",
-                           "https://31.76.225.32.nip.io:8445/u4r1ak8wekd7wyrv")
+SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "")
+SUB_HTTPS = os.environ.get("SUB_HTTPS", "")
 
 # Hysteria2 — быстрый UDP-протокол (ссылки выдаются ботом отдельно)
-HY2_SERVER = os.environ.get("HY2_SERVER", "31.76.225.32:8447")
-HY2_SNI = os.environ.get("HY2_SNI", "31.76.225.32.nip.io")
-HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "31.76.224.139:8447")
-HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "31.76.224.139.nip.io")
+HY2_SERVER = os.environ.get("HY2_SERVER", "")
+HY2_SNI = os.environ.get("HY2_SNI", "")
+HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "")
+HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "")
 
 YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "")
 YOOKASSA_SECRET = os.environ.get("YOOKASSA_SECRET", "")
