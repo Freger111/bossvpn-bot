@@ -4,8 +4,11 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
+import sqlite3
 import ssl
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +23,36 @@ from core import payments as pay_mod  # noqa: E402
 from core import server as server_mod  # noqa: E402
 from core import subproxy  # noqa: E402
 from core.storage import Storage  # noqa: E402
+
+def backup_db_copy(src_path, backup_dir, keep: int = 7) -> str | None:
+    """Копия базы SQLite через книжный API sqlite3 (безопасно при активной записи).
+
+    Копия за текущий день не дублируется, файлы старше keep дней удаляются.
+    Возвращает путь копии или None, если копия уже есть.
+    """
+    dest = Path(backup_dir) / f"bot-{time.strftime('%Y-%m-%d')}.db"
+    if dest.exists():
+        return None
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src = sqlite3.connect(str(src_path))
+    dst = sqlite3.connect(str(dest))
+    try:
+        with dst:
+            src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - keep * 86400))
+    for name in os.listdir(dest.parent):
+        if name.startswith("bot-") and name.endswith(".db"):
+            day = name[4:14]
+            if len(day) == 10 and day < cutoff:
+                try:
+                    os.remove(dest.parent / name)
+                except OSError:
+                    pass
+    return str(dest)
+
 
 LOG_FILE = config.DATA / "bot.log"
 
@@ -183,6 +216,8 @@ class VpnBot:
         self._consec_errors = 0
         self._last_poll_alert = 0.0
         self._last_report_day = ""
+        self._last_backup_day = ""
+        self._last_backup = 0.0
         if config.PANEL_URL:
             try:
                 self.panel = server_mod.Panel(config.PANEL_URL, config.PANEL_USER,
@@ -1369,13 +1404,14 @@ class VpnBot:
                 return
             parts = text.split()
             if len(parts) >= 3 and parts[2].isdigit():
-                ok = self.db.create_promo(parts[1], "balance", parts[2], uses=100)
+                uses = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 100
+                ok = self.db.create_promo(parts[1], "balance", parts[2], uses=uses)
                 self.say(chat_id, f"{'✅ Промокод создан' if ok else '❌ Такой код уже есть'}: "
                                   f"<code>{parts[1].upper()}</code> на {parts[2]} ₽ "
-                                  f"(100 активаций)")
+                                  f"({uses} активаций)")
             else:
-                self.say(chat_id, "Формат: <code>/newpromo КОД СУММА</code>\n"
-                                  "Например: <code>/newpromo BOSS100 100</code>")
+                self.say(chat_id, "Формат: <code>/newpromo КОД СУММА [АКТИВАЦИЙ]</code>\n"
+                                  "Например: <code>/newpromo BOSS100 100 50</code>")
         elif text.startswith("/help"):
             self.say(chat_id, kb.HELP.format(brand=config.BRAND))
         elif text.startswith("/my"):
@@ -1555,6 +1591,25 @@ class VpnBot:
         if self._last_report_day != today:
             self._last_report_day = today
             self.send_daily_report()
+        # ежедневный бэкап базы
+        if now - self._last_backup >= 3600:
+            self._last_backup = now
+            self.backup_db()
+
+    def backup_db(self) -> None:
+        """Ежедневная копия базы SQLite в data/backups/ (BACKUP_KEEP дней)."""
+        today = time.strftime("%Y-%m-%d")
+        if self._last_backup_day == today:
+            return
+        try:
+            dest = backup_db_copy(config.DB_PATH, config.DATA / "backups",
+                                  config.BACKUP_KEEP)
+        except Exception as exc:
+            log("backup:", exc)
+            return
+        self._last_backup_day = today
+        if dest:
+            log("создана копия базы:", dest)
 
     def send_daily_report(self) -> None:
         """Ежедневный отчёт админам: продажи за вчерашний день и источники."""
@@ -1736,6 +1791,21 @@ def selftest() -> int:
     check("FK-ссылка подписывается",
           pay_mod.fk_create_link("7012", "secret", 100, 1)
           .startswith("https://pay.freekassa.ru/?m=7012&oa=100.00"))
+    tmpdir = tempfile.mkdtemp()
+    try:
+        src_db = os.path.join(tmpdir, "t.db")
+        con = sqlite3.connect(src_db)
+        con.execute("create table t(x int)")
+        con.commit()
+        con.close()
+        bdir = os.path.join(tmpdir, "backups")
+        dest = backup_db_copy(src_db, bdir, keep=1)
+        check("бэкап базы создаётся", bool(dest) and os.path.exists(dest))
+        check("копия базы читается",
+              sqlite3.connect(dest).execute("select count(*) from t").fetchone()[0] == 0)
+        check("копия за день не дублируется", backup_db_copy(src_db, bdir, keep=1) is None)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
     log("\nИтог:", "всё работает" if ok else "есть ошибки")
     return 0 if ok else 1
