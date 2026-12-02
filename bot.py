@@ -1732,6 +1732,10 @@ def selftest() -> int:
     st = db.stats()
     check("топап не попадает в выручку", st["revenue"] == config.PLANS[0]["price"])
     check("истёкшие подписки выбираются", isinstance(db.expired_subs(7), list))
+    check("fk_status без ключей не падает", pay_mod.fk_status("", "", 1) == "unknown")
+    check("FK-ссылка подписывается",
+          pay_mod.fk_create_link("7012", "secret", 100, 1)
+          .startswith("https://pay.freekassa.ru/?m=7012&oa=100.00"))
 
     log("\nИтог:", "всё работает" if ok else "есть ошибки")
     return 0 if ok else 1

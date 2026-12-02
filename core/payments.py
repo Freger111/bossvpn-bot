@@ -165,6 +165,49 @@ def fk_verify_notification(merchant_id: str, secret_word2: str, amount: str,
         f"{merchant_id}:{amount}:{secret_word2}:{order_id}".encode()).hexdigest()
     return sign == expected
 
+
+FK_API = "https://api.fk.life/v1"
+
+
+def fk_status(api_key: str, shop_id, order_id: int) -> str:
+    """Статус заказа FreeKassa через API v1: paid / fail / pending / unknown.
+
+    Подпись запроса: HMAC-SHA256 от значений параметров (сортировка по ключам,
+    разделитель «|») с API-ключом из кабинета FreeKassa. Статусы заказа:
+    1 — оплачен, 5 — отменён, остальное — ожидание. При любых сомнениях
+    возвращаем unknown — заказ останется на ручном подтверждении админом.
+    """
+    if not api_key or not shop_id:
+        return "unknown"
+    data = {"shopId": int(shop_id), "nonce": int(time.time())}
+    values = "|".join(str(v) for _, v in sorted(data.items()))
+    data["signature"] = _hmac.new(api_key.encode(), values.encode(),
+                                  hashlib.sha256).hexdigest()
+    req = urllib.request.Request(
+        FK_API + "/orders",
+        data=json.dumps(data).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return "unknown"
+    if result.get("type") != "success":
+        return "unknown"
+    for order in result.get("orders") or []:
+        try:
+            if int(order.get("orderId", -1)) != int(order_id):
+                continue
+            st = int(order.get("status", -1))
+        except (TypeError, ValueError):
+            return "pending"
+        if st == 1:
+            return "paid"
+        if st == 5:
+            return "fail"
+        return "pending"
+    return "unknown"
+
 def fk_status(api_key: str, shop_id: str, order_id: int) -> str:
     """Статус заказа в API FreeKassa (v1): paid / fail / pending / unknown.
 
