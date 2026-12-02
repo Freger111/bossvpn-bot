@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "2.7"
+VERSION = "2.8"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
@@ -46,32 +46,24 @@ PANEL_PASS = os.environ.get("PANEL_PASS", "")
 
 # Подписки: Happ принимает только https, поэтому отдаём https-адрес
 SUB_PORT = int(os.environ.get("SUB_PORT", os.environ.get("PORT", "0")) or 0)
-SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "")
-SUB_HTTPS = os.environ.get("SUB_HTTPS", "")
+SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://31.76.225.32/u4r1ak8wekd7wyrv")
+SUB_HTTPS = os.environ.get("SUB_HTTPS",
+                           "https://31.76.225.32.nip.io:8445/u4r1ak8wekd7wyrv")
 
 # Hysteria2 — быстрый UDP-протокол (ссылки выдаются ботом отдельно)
-HY2_SERVER = os.environ.get("HY2_SERVER", "")
-HY2_SNI = os.environ.get("HY2_SNI", "")
-HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "")
-HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "")
+HY2_SERVER = os.environ.get("HY2_SERVER", "31.76.225.32:8447")
+HY2_SNI = os.environ.get("HY2_SNI", "31.76.225.32.nip.io")
+HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "152.234.218.10:8447")
+HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "152.234.218.10.nip.io")
+WEBCAB_URL = os.environ.get("WEBCAB_URL", "https://31.76.225.32.nip.io:8450/")
 
 YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "")
 YOOKASSA_SECRET = os.environ.get("YOOKASSA_SECRET", "")
 LAVA_SHOP_ID = os.environ.get("LAVA_SHOP_ID", "")
 LAVA_SECRET = os.environ.get("LAVA_SECRET", "")
-FK_API_KEY = os.environ.get("FK_API_KEY", "")
-FK_MERCHANT_ID = os.environ.get("FK_MERCHANT_ID", "")
-FK_SECRET1 = os.environ.get("FK_SECRET1", "")
-FK_SECRET2 = os.environ.get("FK_SECRET2", "")
 ENOT_API_KEY = os.environ.get("ENOT_API_KEY", "")
-BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "7"))
 ENOT_SHOP_ID = os.environ.get("ENOT_SHOP_ID", "")
 REMIND_DAYS = int(os.environ.get("REMIND_DAYS", "3"))
-RENEWAL_DISCOUNT_PCT = int(os.environ.get("RENEWAL_DISCOUNT_PCT", "20"))
-REVIEW_ASK_DAYS = int(os.environ.get("REVIEW_ASK_DAYS", "3"))
-REVIEW_BONUS = int(os.environ.get("REVIEW_BONUS", "50"))  # 0 — отключить
-# 0 — отключить персональную скидку на продление
-REMIND_EXPIRED_DAYS = int(os.environ.get("REMIND_EXPIRED_DAYS", "7"))
 
 BLACK = (8, 10, 16)
 CYAN = (58, 215, 255)
