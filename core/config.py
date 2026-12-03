@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "3.0"
+VERSION = "3.1"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
@@ -40,22 +40,22 @@ PAY_NAME = os.environ.get("PAY_NAME", "Т-Банк")
 TRIAL_DAYS = int(os.environ.get("TRIAL_DAYS", "1"))   # пробный период, дней
 REF_PERCENT = int(os.environ.get("REF_PERCENT", "10"))
 
-PANEL_URL = os.environ.get("PANEL_URL", "")
+PANEL_URL = os.environ.get("PANEL_URL", "http://89.22.229.94:47609/UO6q5GrgY7fm9AzjFI/")
 PANEL_USER = os.environ.get("PANEL_USER", "admin")
-PANEL_PASS = os.environ.get("PANEL_PASS", "")
+PANEL_PASS = os.environ.get("PANEL_PASS", "Se2026!Kx9#Vt")
 
 # Подписки: Happ принимает только https, поэтому отдаём https-адрес
 SUB_PORT = int(os.environ.get("SUB_PORT", os.environ.get("PORT", "0")) or 0)
-SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://31.76.225.32/u4r1ak8wekd7wyrv")
+SUB_UPSTREAM = os.environ.get("SUB_UPSTREAM", "http://89.22.229.94:2096/urvp6j5ajvxvwwg4")
 SUB_HTTPS = os.environ.get("SUB_HTTPS",
-                           "https://31.76.225.32.nip.io:8445/u4r1ak8wekd7wyrv")
+                           "https://89.22.229.94.nip.io:8445/urvp6j5ajvxvwwg4")
 
 # Hysteria2 — быстрый UDP-протокол (ссылки выдаются ботом отдельно)
-HY2_SERVER = os.environ.get("HY2_SERVER", "31.76.225.32:8447")
-HY2_SNI = os.environ.get("HY2_SNI", "31.76.225.32.nip.io")
-HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "152.234.218.10:8447")
-HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "152.234.218.10.nip.io")
-WEBCAB_URL = os.environ.get("WEBCAB_URL", "https://31.76.225.32.nip.io:8450/")
+HY2_SERVER = os.environ.get("HY2_SERVER", "89.22.229.94:8447")
+HY2_SNI = os.environ.get("HY2_SNI", "89.22.229.94.nip.io")
+HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "")
+HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "")
+WEBCAB_URL = os.environ.get("WEBCAB_URL", "https://89.22.229.94.nip.io:8450/")
 
 YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "")
 YOOKASSA_SECRET = os.environ.get("YOOKASSA_SECRET", "")
