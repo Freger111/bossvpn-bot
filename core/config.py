@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "2.8"
+VERSION = "2.9"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
@@ -63,6 +63,9 @@ LAVA_SHOP_ID = os.environ.get("LAVA_SHOP_ID", "")
 LAVA_SECRET = os.environ.get("LAVA_SECRET", "")
 ENOT_API_KEY = os.environ.get("ENOT_API_KEY", "")
 ENOT_SHOP_ID = os.environ.get("ENOT_SHOP_ID", "")
+FREEKASSA_ID = os.environ.get("FREEKASSA_ID", "78267")
+FREEKASSA_SECRET = os.environ.get("FREEKASSA_SECRET",
+                                  "3f0599253f323bec45c1194c52c7eff6")
 REMIND_DAYS = int(os.environ.get("REMIND_DAYS", "3"))
 
 BLACK = (8, 10, 16)
