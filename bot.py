@@ -369,7 +369,33 @@ class VpnBot:
             markup["inline_keyboard"].insert(0, [
                 {"text": "💳 Оплатить картой",
                  "callback_data": f"enot:{order_id}"}])
+        if config.FREEKASSA_SECRET:
+            markup["inline_keyboard"].insert(0, [
+                {"text": "💳 Оплатить картой / СБП",
+                 "callback_data": f"fkassa:{order_id}"}])
         self.say(chat_id, text, markup)
+
+    def cmd_freekassa_payment(self, chat_id: int, user_id: int, order_id: int) -> None:
+        order = self.db.order(order_id)
+        if not order or order["user_id"] != user_id:
+            return
+        if order["status"] != "new":
+            self.say(chat_id, "Заказ уже обработан.")
+            return
+        url = pay_mod.freekassa_url(config.FREEKASSA_ID, config.FREEKASSA_SECRET,
+                                    order["price"], order_id)
+        self.db.set_charge(order_id, "freekassa:" + str(order_id))
+        self.db.set_status(order_id, "card_pending")
+        self.say(chat_id,
+                 f"💳 <b>Оплата картой или СБП</b>\n\nСумма: {kb.money(order['price'])}\n\n"
+                 f"1. Нажмите «Перейти к оплате».\n"
+                 f"2. Оплатите картой или через СБП.\n"
+                 f"3. Вернитесь в бот — ключ придёт автоматически (до 1–2 минут).",
+                 {"inline_keyboard": [
+                     [{"text": "💳 Перейти к оплате", "url": url}],
+                     [{"text": "🔄 Проверить оплату",
+                       "callback_data": f"checkpay:{order_id}"}],
+                 ]})
 
     def cmd_enot_payment(self, chat_id: int, user_id: int, order_id: int) -> None:
         order = self.db.order(order_id)
@@ -452,6 +478,15 @@ class VpnBot:
             self.say(chat_id, "Платёж не найден.")
             return
         charge = order["charge_id"]
+        if charge.startswith("freekassa:"):
+            if order.get("status") == "paid":
+                self.db.set_status(order_id, "awaiting")
+                self.deliver(order_id)
+                self.say(chat_id, "✅ Оплата получена, ключ выдан.")
+            else:
+                self.say(chat_id, "⏳ Оплата ещё не подтверждена.\n"
+                                  "Обычно это 1–2 минуты. Нажмите «Проверить оплату» ещё раз.")
+            return
         if charge.startswith("enot:"):
             status = pay_mod.enot_status(config.ENOT_API_KEY, config.ENOT_SHOP_ID,
                                          str(order_id))
@@ -1394,6 +1429,8 @@ class VpnBot:
             self.cmd_lava_payment(chat_id, user_id, int(data[5:]))
         elif data.startswith("enot:"):
             self.cmd_enot_payment(chat_id, user_id, int(data[5:]))
+        elif data.startswith("fkassa:"):
+            self.cmd_freekassa_payment(chat_id, user_id, int(data[7:]))
         elif data.startswith("checkpay:"):
             self.check_card_payment(chat_id, int(data[9:]))
         elif data == "adm":
@@ -1461,6 +1498,13 @@ class VpnBot:
                             self.db.set_status(order["id"], "new")
                 except Exception as exc:
                     print("card check:", exc)
+        # FreeKassa: оплаченные вебхуком заказы -> выдать ключ
+        try:
+            for order in self.db.orders_by_status("paid"):
+                self.db.set_status(order["id"], "awaiting")
+                self.deliver(order["id"])
+        except Exception as exc:
+            print("freekassa deliver:", exc)
         # напоминания об окончании подписки
         if now - self._last_remind >= 3600:
             self._last_remind = now
@@ -1576,7 +1620,7 @@ def main() -> int:
         print("Нет BOT_TOKEN. Заполните .env или запустите: python bot.py --selftest")
         return 1
     bot = VpnBot(Telegram(config.BOT_TOKEN), Storage(config.DB_PATH), config.ADMINS)
-    subproxy.start()
+    subproxy.start(bot.db)
     print(f"{config.BRAND} запущен. Ctrl+C — остановить.")
     bot.poll()
     return 0
