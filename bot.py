@@ -192,18 +192,20 @@ class VpnBot:
                 f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2")
 
     def hy2_links(self, payload: str) -> list[tuple[str, str]]:
-        """Hysteria2-ссылки на оба сервера (UDP, быстрее VLESS)."""
+        """Hysteria2-ссылки (UDP, быстрее VLESS)."""
         uuid = server_mod.uuid_from_payload(payload)
         if not uuid:
             return []
-        return [
-            ("🇩🇪 Германия HY2",
-             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
-             f"?sni={config.HY2_SNI}&insecure=0#🇩🇪 Германия HY2"),
-            ("🇫🇮 Финляндия HY2",
-             f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER_FI}/"
-             f"?sni={config.HY2_SNI_FI}&insecure=0#🇫🇮 Финляндия HY2"),
-        ]
+        links = []
+        if config.HY2_SERVER:
+            links.append(("🇸🇪 Швеция HY2",
+                          f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER}/"
+                          f"?sni={config.HY2_SNI}&insecure=0#🇸🇪 Швеция HY2"))
+        if config.HY2_SERVER_FI:
+            links.append(("🇫🇮 Финляндия HY2",
+                          f"hysteria2://{uuid}:{uuid}@{config.HY2_SERVER_FI}/"
+                          f"?sni={config.HY2_SNI_FI}&insecure=0#🇫🇮 Финляндия HY2"))
+        return links
 
     def sub_url_for(self, payload: str) -> str:
         """Прямая https-ссылка подписки (Happ её принимает, в отличие от http)."""
