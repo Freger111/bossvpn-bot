@@ -20,13 +20,46 @@ HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate",
 
 class SubProxy(BaseHTTPRequestHandler):
     server_version = "SubProxy/1.0"
+    db = None  # задаётся в start()
 
-    def _proxy(self, head: bool = False) -> None:
+    def _text(self, body: bytes, code: int = 200) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _freekassa(self) -> None:
+        """Уведомление FreeKassa об оплате -> помечаем заказ оплаченным."""
+        from urllib.parse import parse_qs
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        par = parse_qs(body)
+
+        def g(k: str) -> str:
+            return (par.get(k) or [""])[0]
+
+        mid, amount = g("MERCHANT_ID"), g("AMOUNT")
+        oid, sign = g("MERCHANT_ORDER_ID"), g("SIGN")
+        try:
+            from . import payments
+            ok = payments.freekassa_verify(config.FREEKASSA_ID, config.FREEKASSA_SECRET,
+                                           amount, oid, sign)
+        except Exception:
+            ok = False
+        if ok and self.db is not None:
+            try:
+                self.db.set_status(int(oid), "paid")
+            except Exception as exc:
+                print("freekassa webhook:", exc)
+        self._text(b"YES" if ok else b"NO")
+
+    def _proxy(self) -> None:
         parts = urlsplit(self.path)
-        if parts.path != "/healthz" and not parts.path.startswith("/sub/"):
+        if parts.path not in ("/", "/healthz") and not parts.path.startswith("/sub/"):
             self.send_error(404, "not found")
             return
-        if parts.path == "/healthz":
+        if parts.path in ("/", "/healthz"):
             body = b"ok"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
@@ -53,11 +86,7 @@ class SubProxy(BaseHTTPRequestHandler):
                         self.send_header(key, value)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                if not head:
-                    try:
-                        self.wfile.write(body)
-                    except (BrokenPipeError, ConnectionError):
-                        pass  # клиент ушёл — не падаем
+                self.wfile.write(body)
         except urllib.error.HTTPError as exc:
             body = exc.read() or b""
             self.send_response(exc.code)
@@ -72,11 +101,14 @@ class SubProxy(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
-    def do_GET(self) -> None:
-        self._proxy()
+    do_GET = _proxy
+    do_HEAD = _proxy
 
-    def do_HEAD(self) -> None:
-        self._proxy(head=True)
+    def do_POST(self) -> None:
+        if urlsplit(self.path).path == "/freekassa":
+            self._freekassa()
+            return
+        self.send_error(404, "not found")
 
     def log_message(self, fmt, *args) -> None:  # тихие логи
         pass
@@ -86,12 +118,18 @@ def serve() -> None:
     port = config.SUB_PORT
     if not port:
         return
-    server = ThreadingHTTPServer(("0.0.0.0", port), SubProxy)
-    print(f"sub-proxy: http://0.0.0.0:{port}/sub/<subId>")
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", port), SubProxy)
+    except OSError as exc:
+        print(f"sub-proxy: не удалось слушать порт {port}: {exc}")
+        return
+    print(f"sub-proxy: http://0.0.0.0:{port}/sub/<subId>  |  /freekassa")
     server.serve_forever()
 
 
-def start() -> None:
+def start(db=None) -> None:
+    if db is not None:
+        SubProxy.db = db
     if not config.SUB_PORT:
         return
     threading.Thread(target=serve, daemon=True).start()
