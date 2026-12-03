@@ -75,8 +75,6 @@ class Storage:
         with self.lock:
             self.db.executescript(SCHEMA)
             cols = {r["name"] for r in self.db.execute("PRAGMA table_info(orders)")}
-            if "note" not in {r["name"] for r in self.db.execute("PRAGMA table_info(promo)")}:
-                self.db.execute("ALTER TABLE promo ADD COLUMN note TEXT NOT NULL DEFAULT ''")
             if "balance_used" not in cols:
                 self.db.execute(
                     "ALTER TABLE orders ADD COLUMN balance_used INTEGER NOT NULL DEFAULT 0")
@@ -132,25 +130,6 @@ class Storage:
                 "SELECT source, COUNT(*) AS count FROM users GROUP BY source"
                 " ORDER BY count DESC").fetchall()
         return [dict(r) for r in rows]
-
-    def referral_stats(self, user_id: int) -> dict:
-        """Сколько приглашено и сколько они всего оплатили (для расчёта бонуса)."""
-        with self.lock:
-            inv = self.db.execute(
-                "SELECT COUNT(*) c FROM users WHERE ref_id = ?", (user_id,)).fetchone()
-            spent = self.db.execute(
-                "SELECT COALESCE(SUM(o.price),0) s FROM orders o"
-                " JOIN users u ON u.id = o.user_id"
-                " WHERE u.ref_id = ? AND o.status = 'paid' AND o.plan_code != 'topup'",
-                (user_id,)).fetchone()
-        return {"invited": int(inv["c"]), "spent_total": int(spent["s"])}
-
-    def active_sub_payloads(self) -> list[str]:
-        with self.lock:
-            rows = self.db.execute(
-                "SELECT payload FROM subs WHERE expires_at > ?",
-                (int(time.time()),)).fetchall()
-        return [r["payload"] for r in rows]
 
     def top_referrers(self, limit: int = 10) -> list[dict]:
         with self.lock:
@@ -212,18 +191,11 @@ class Storage:
                 (comment, f"vless://{uuid}@%"))
             self.db.commit()
 
-    def take_key(self, plan_code: str, order_id: int, prefer_host: str = "") -> str | None:
+    def take_key(self, plan_code: str, order_id: int) -> str | None:
         with self.lock:
-            row = None
-            if prefer_host:
-                row = self.db.execute(
-                    "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
-                    " AND payload LIKE ? ORDER BY id LIMIT 1",
-                    (plan_code, "%" + prefer_host + "%")).fetchone()
-            if row is None:
-                row = self.db.execute(
-                    "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
-                    " ORDER BY id LIMIT 1", (plan_code,)).fetchone()
+            row = self.db.execute(
+                "SELECT id, payload FROM keys_pool WHERE plan_code = ? AND used = 0"
+                " ORDER BY id LIMIT 1", (plan_code,)).fetchone()
             if row is None:
                 return None
             self.db.execute("UPDATE keys_pool SET used = 1, order_id = ? WHERE id = ?",
@@ -266,6 +238,17 @@ class Storage:
                 "SELECT * FROM orders WHERE status = 'card_pending'").fetchall()
         return [dict(r) for r in rows]
 
+    def orders_by_status(self, status: str) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT * FROM orders WHERE status = ?", (status,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def order(self, order_id: int) -> dict:
+        with self.lock:
+            row = self.db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return dict(row) if row else {}
+
     def pending_orders(self) -> list[dict]:
         with self.lock:
             rows = self.db.execute(
@@ -283,7 +266,7 @@ class Storage:
         with self.lock:
             paid = self.db.execute(
                 "SELECT COUNT(*) c, COALESCE(SUM(price),0) s FROM orders"
-                " WHERE status = 'paid' AND plan_code != 'topup'").fetchone()
+                " WHERE status = 'paid'").fetchone()
             users = self.db.execute("SELECT COUNT(*) c FROM users").fetchone()
             active = self.db.execute(
                 "SELECT COUNT(*) c FROM subs WHERE expires_at > ?",
@@ -329,39 +312,9 @@ class Storage:
                 (now, deadline)).fetchall()
         return [dict(r) for r in rows]
 
-    def expired_subs(self, days: int) -> list[dict]:
-        """Подписки, истёкшие не позже days дней назад."""
-        now = int(time.time())
-        since = now - days * 86400
-        with self.lock:
-            rows = self.db.execute(
-                "SELECT * FROM subs WHERE expires_at <= ? AND expires_at >= ?",
-                (now, since)).fetchall()
-        return [dict(r) for r in rows]
-
     def user(self, user_id: int) -> dict:
         with self.lock:
             row = self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        return dict(row) if row else {}
-
-    def stats_since(self, ts: int) -> dict:
-        """Продажи и новые пользователи с момента ts (для ежедневного отчёта)."""
-        with self.lock:
-            paid = self.db.execute(
-                "SELECT COUNT(*) c, COALESCE(SUM(price),0) s FROM orders"
-                " WHERE status = 'paid' AND plan_code != 'topup' AND created_at >= ?",
-                (ts,)).fetchone()
-            users = self.db.execute(
-                "SELECT COUNT(*) c FROM users WHERE created_at >= ?", (ts,)).fetchone()
-        return {"paid_orders": int(paid["c"]), "revenue": int(paid["s"]),
-                "new_users": int(users["c"])}
-
-    def last_paid_order(self, user_id: int) -> dict:
-        """Последний оплаченный заказ пользователя (не пополнение)."""
-        with self.lock:
-            row = self.db.execute(
-                "SELECT * FROM orders WHERE user_id = ? AND status = 'paid'"
-                " AND plan_code != 'topup' ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
         return dict(row) if row else {}
 
     def setting(self, key: str, default: str = "") -> str:
@@ -374,17 +327,6 @@ class Storage:
             rows = self.db.execute("SELECT id FROM users").fetchall()
         return [r["id"] for r in rows]
 
-    def setting_keys(self, prefix: str) -> list[str]:
-        with self.lock:
-            rows = self.db.execute("SELECT key FROM settings WHERE key LIKE ?",
-                                   (prefix + "%",)).fetchall()
-        return [r["key"] for r in rows]
-
-    def del_setting(self, key: str) -> None:
-        with self.lock:
-            self.db.execute("DELETE FROM settings WHERE key = ?", (key,))
-            self.db.commit()
-
     def set_setting(self, key: str, value: str) -> None:
         with self.lock:
             self.db.execute("INSERT INTO settings(key, value) VALUES(?,?)"
@@ -393,14 +335,13 @@ class Storage:
             self.db.commit()
 
     # ---------- промокоды / подарки ----------
-    def create_promo(self, code: str, kind: str, value: str, uses: int = 1,
-                     note: str = "") -> bool:
+    def create_promo(self, code: str, kind: str, value: str, uses: int = 1) -> bool:
         with self.lock:
             try:
                 self.db.execute(
-                    "INSERT INTO promo(code, kind, value, uses_left, created_at, note)"
-                    " VALUES(?,?,?,?,?,?)",
-                    (code.upper(), kind, value, uses, int(time.time()), note))
+                    "INSERT INTO promo(code, kind, value, uses_left, created_at)"
+                    " VALUES(?,?,?,?,?)",
+                    (code.upper(), kind, value, uses, int(time.time())))
                 self.db.commit()
                 return True
             except sqlite3.IntegrityError:
@@ -412,16 +353,13 @@ class Storage:
                                   (code.upper(),)).fetchone()
         return dict(row) if row else {}
 
-    def use_promo(self, code: str) -> int:
-        """Атомарно расходует активацию. Возвращает число фактически списанных активаций."""
+    def use_promo(self, code: str) -> None:
         with self.lock:
-            cur = self.db.execute(
-                "UPDATE promo SET uses_left = uses_left - 1"
-                " WHERE code = ? AND uses_left > 0", (code.upper(),))
+            self.db.execute("UPDATE promo SET uses_left = uses_left - 1 WHERE code = ?",
+                            (code.upper(),))
             self.db.execute("DELETE FROM promo WHERE code = ? AND uses_left <= 0",
                             (code.upper(),))
             self.db.commit()
-            return int(cur.rowcount)
 
     def promo_list(self, limit: int = 20) -> list[dict]:
         with self.lock:
@@ -446,12 +384,6 @@ class Storage:
                 "SELECT * FROM reviews WHERE status = ? ORDER BY id DESC LIMIT ?",
                 (status, limit)).fetchall()
         return [dict(r) for r in rows]
-
-    def get_review(self, review_id: int) -> dict:
-        with self.lock:
-            row = self.db.execute("SELECT * FROM reviews WHERE id = ?",
-                                  (review_id,)).fetchone()
-        return dict(row) if row else {}
 
     def set_review_status(self, review_id: int, status: str) -> None:
         with self.lock:
