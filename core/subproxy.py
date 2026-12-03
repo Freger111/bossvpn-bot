@@ -49,7 +49,7 @@ class SubProxy(BaseHTTPRequestHandler):
             ok = False
         if ok and self.db is not None:
             try:
-                self.db.set_status(int(oid), "paid")
+                self.db.set_status(int(oid), "fk_paid")
             except Exception as exc:
                 print("freekassa webhook:", exc)
         self._text(b"YES" if ok else b"NO")
