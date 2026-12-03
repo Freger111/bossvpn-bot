@@ -53,6 +53,15 @@ class Panel:
                            {"username": self.username, "password": self.password})
         if not result.get("success"):
             raise RuntimeError(f"не удалось войти в панель: {result.get('msg')}")
+        # новые версии панели ротируют CSRF-токен после входа
+        try:
+            with self.opener.open(self.base + "/", timeout=30) as resp:
+                page2 = resp.read().decode("utf-8", "replace")
+            m2 = CSRF_RE.search(page2)
+            if m2:
+                self._csrf = m2.group(1)
+        except Exception:
+            pass
 
     def _refresh_if_needed(self, result: dict) -> dict:
         return result
