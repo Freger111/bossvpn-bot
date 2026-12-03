@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import time
 import json
 import urllib.error
 import urllib.parse
@@ -34,8 +33,6 @@ def _call(shop_id: str, secret: str, method: str, path: str,
             return json.loads(detail)
         except Exception:
             return {"error": detail[:300]}
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return {"error": f"сеть недоступна: {exc}"}
 
 
 def create_payment(shop_id: str, secret: str, amount_rub: int, description: str,
@@ -64,8 +61,6 @@ LAVA = "https://api.lava.ru"
 import hashlib
 import hmac as _hmac
 
-FK_API = "https://api.fk.life/v1"
-
 
 def _lava_signature(secret: str, data: dict) -> str:
     """HMAC-SHA256 от JSON с отсортированными ключами (как в официальном SDK)."""
@@ -85,8 +80,6 @@ def _lava_post(secret: str, path: str, data: dict) -> dict:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         return {"error": exc.read().decode("utf-8", "replace")[:300]}
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return {"error": f"сеть недоступна: {exc}"}
 
 
 def lava_create_invoice(shop_id: str, secret: str, amount_rub: int, order_id: int) -> str:
@@ -120,9 +113,7 @@ def enot_create_invoice(api_key: str, shop_id: str, amount_rub: int, order_id: i
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError:
-        return ""
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except urllib.error.HTTPError as exc:
         return ""
     return ((data.get("data") or {}).get("url")) or ""
 
@@ -140,76 +131,25 @@ def enot_status(api_key: str, shop_id: str, invoice_id: str) -> str:
         return "unknown"
     return ((data.get("data") or {}).get("status")) or "unknown"
 
+
 # ---------------------------------------------------------------- FreeKassa
-def fk_create_link(merchant_id: str, secret_word: str, amount_rub: int,
-                   order_id: int, user_id: int = 0) -> str:
-    """Ссылка на оплату FreeKassa.
-
-    Подпись формы: MD5(магазин:сумма:слово1:валюта:заказ) — по документации FK.
-    us_login=Telegram ID вернётся в оповещении, чтобы понять, кто оплатил.
-    """
-    amount = f"{amount_rub:.2f}"
-    sign = hashlib.md5(
-        f"{merchant_id}:{amount}:{secret_word}:RUB:{order_id}".encode()).hexdigest()
-    params = {"m": merchant_id, "oa": amount, "o": order_id, "s": sign,
-              "currency": "RUB", "lang": "ru"}
-    if user_id:
-        params["us_login"] = user_id
-    return "https://pay.freekassa.ru/?" + urllib.parse.urlencode(params)
+FREEKASSA_FORM = "https://www.freekassa.ru/merchant/"
 
 
-def fk_verify_notification(merchant_id: str, secret_word2: str, amount: str,
-                           order_id: str, sign: str) -> bool:
-    """Проверка подписи оповещения FK: MD5(магазин:сумма:слово2:заказ)."""
-    expected = hashlib.md5(
-        f"{merchant_id}:{amount}:{secret_word2}:{order_id}".encode()).hexdigest()
-    return sign == expected
+def freekassa_url(merchant_id: str, secret: str, amount_rub: int,
+                  order_id: int, currency: str = "RUB") -> str:
+    """Ссылка на оплату FreeKassa (карта / СБП)."""
+    amount = f"{amount_rub}.00"
+    raw = f"{merchant_id}:{amount}:{secret}:{currency}:{order_id}"
+    sign = hashlib.md5(raw.encode()).hexdigest()
+    params = {"m": merchant_id, "oa": amount, "o": str(order_id),
+              "s": sign, "currency": currency, "lang": "ru"}
+    return FREEKASSA_FORM + "?" + urllib.parse.urlencode(params)
 
 
-FK_API = "https://api.fk.life/v1"
-
-
-def fk_status(api_key: str, shop_id: str, order_id: int) -> str:
-    """Статус заказа в API FreeKassa (v1): paid / fail / pending / unknown.
-
-    Запрос POST на https://api.fk.life/v1/orders, подпись — HMAC-SHA256
-    от значений параметров, отсортированных по ключам и объединённых «|»,
-    ключ — API-ключ магазина. Статусы FK: 0 новый, 1 оплачен, 6 возврат,
-    8 ошибка, 9 отмена.
-    """
-    if not api_key or not shop_id:
-        return "unknown"
-    data = {"shopId": int(shop_id), "nonce": int(time.time() * 1000),
-            "orderId": int(order_id)}
-    message = "|".join(str(data[k]) for k in sorted(data))
-    data["signature"] = _hmac.new(api_key.encode(), message.encode(),
-                                  hashlib.sha256).hexdigest()
-    req = urllib.request.Request(
-        FK_API + "/orders", data=json.dumps(data).encode(),
-        headers={"Accept": "application/json", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
-        return "unknown"
-    if isinstance(result, dict) and result.get("type") == "error":
-        return "unknown"
-    items = []
-    if isinstance(result, list):
-        items = result
-    elif isinstance(result, dict):
-        for key in ("results", "result", "orders", "data"):
-            value = result.get(key)
-            if isinstance(value, list):
-                items = value
-                break
-    if not items or not items[0]:
-        return "unknown"
-    st = items[0].get("orderStatus", items[0].get("status"))
-    if st in (1, "1"):
-        return "paid"
-    if st in (6, 8, 9, "6", "8", "9"):
-        return "fail"
-    if st in (0, "0"):
-        return "pending"
-    return "unknown"
+def freekassa_verify(merchant_id: str, secret: str, amount: str,
+                     order_id: str, sign: str) -> bool:
+    """Проверка подписи уведомления FreeKassa."""
+    raw = f"{merchant_id}:{amount}:{secret}:{order_id}"
+    expected = hashlib.md5(raw.encode()).hexdigest()
+    return expected.lower() == (sign or "").lower()
