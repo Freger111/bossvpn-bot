@@ -479,7 +479,7 @@ class VpnBot:
             return
         charge = order["charge_id"]
         if charge.startswith("freekassa:"):
-            if order.get("status") == "paid":
+            if order.get("status") == "fk_paid":
                 self.db.set_status(order_id, "awaiting")
                 self.deliver(order_id)
                 self.say(chat_id, "✅ Оплата получена, ключ выдан.")
@@ -1498,9 +1498,9 @@ class VpnBot:
                             self.db.set_status(order["id"], "new")
                 except Exception as exc:
                     print("card check:", exc)
-        # FreeKassa: оплаченные вебхуком заказы -> выдать ключ
+        # FreeKassa: оплаченные вебхуком заказы -> выдать ключ (только статус fk_paid)
         try:
-            for order in self.db.orders_by_status("paid"):
+            for order in self.db.orders_by_status("fk_paid"):
                 self.db.set_status(order["id"], "awaiting")
                 self.deliver(order["id"])
         except Exception as exc:
