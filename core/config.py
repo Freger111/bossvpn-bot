@@ -25,7 +25,7 @@ def load_env() -> None:
 
 load_env()
 
-VERSION = "3.2"
+VERSION = "3.3"
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",")
           if x.strip().isdigit()}
@@ -51,8 +51,8 @@ SUB_HTTPS = os.environ.get("SUB_HTTPS",
                            "https://89.22.229.94.nip.io:8445/urvp6j5ajvxvwwg4")
 
 # Hysteria2 — быстрый UDP-протокол (ссылки выдаются ботом отдельно)
-HY2_SERVER = os.environ.get("HY2_SERVER", "89.22.229.94:8447")
-HY2_SNI = os.environ.get("HY2_SNI", "89.22.229.94.nip.io")
+HY2_SERVER = os.environ.get("HY2_SERVER", "")
+HY2_SNI = os.environ.get("HY2_SNI", "")
 HY2_SERVER_FI = os.environ.get("HY2_SERVER_FI", "")
 HY2_SNI_FI = os.environ.get("HY2_SNI_FI", "")
 WEBCAB_URL = os.environ.get("WEBCAB_URL", "https://89.22.229.94.nip.io:8450/")
